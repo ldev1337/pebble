@@ -113,7 +113,13 @@ static void proc_finish(struct proc *p, int code){
     if (p->argblk) { kfree(p->argblk); p->argblk = 0; }
     if (p->image) { kfree(p->image); p->image = 0; }
     p->state = P_ZOMBIE; p->status = code;
-    for (int i = 1; i < NPROC; i++) if (procs[i].state != P_FREE && procs[i].ppid == p->pid) procs[i].ppid = 0;  /* orphans */
+    for(int i=1;i<NPROC;i++){
+      struct proc *c=&procs[i];
+      if(c->state!=P_FREE&&c->ppid==p->pid){
+        c->ppid=0;
+        if(c->state==P_ZOMBIE) proc_free(c);
+      }
+    }  /* orphans */
     wake(p);
     if (p->ppid == 0) proc_free(p);                       /* nobody will wait for it */
 }

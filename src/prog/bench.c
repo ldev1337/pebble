@@ -17,17 +17,26 @@ static void b_cpu(void){
 }
 static void fastcopy(void *d, const void *s, unsigned long n){ __asm__ volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n) :: "memory"); }
 static void b_mem(void){
-    unsigned long sz = 1UL << 20; char *a = k->malloc(sz), *b = k->malloc(sz); if (!a || !b) { puts("mem: out of memory\n"); return; }
+    unsigned long sz = 1UL << 20; char *a = k->malloc(sz), *b = k->malloc(sz); if(!a||!b){k->free(a);k->free(b);puts("mem: out of memory\n");return;}
     for (unsigned long i = 0; i < sz; i++) a[i] = (char)i;
     unsigned long t0 = k->tsc(); for (int i = 0; i < 128; i++) fastcopy(b, a, sz); unsigned long c = k->tsc() - t0;
     line("memcpy", "%lu MiB/s", 128000UL / (ms_of(c) ? ms_of(c) : 1), 0);
     k->free(a); k->free(b);
 }
 static void b_alloc(void){
-    const int N = 100000; void *p[16]; unsigned long t0 = k->tsc();
-    for (int i = 0; i < N; i++) { p[i & 15] = k->malloc(64 + (i & 7) * 32); if (i & 8) { k->free(p[(i - 5) & 15]); p[(i - 5) & 15] = 0; } }
-    unsigned long c = k->tsc() - t0; for (int i = 0; i < 16; i++) if (p[i]) k->free(p[i]);
-    line("malloc", "%lu ns per malloc+free  (%lu ops)", ns_of(c) / N, N);
+    const int N=100000;void *p[16]={0};int ops=0;
+    unsigned long t0=k->tsc();
+    for(int i=0;i<N;i++){
+        int s=i&15;
+        k->free(p[s]);
+        p[s]=k->malloc(64+(i&7)*32);
+        if(!p[s])break;
+        ops++;
+    }
+    unsigned long c=k->tsc()-t0;
+    for(int i=0;i<16;i++)k->free(p[i]);
+    if(!ops){puts("alloc: out of memory\n");return;}
+    line("malloc","%lu ns per malloc+free (%lu ops)",ns_of(c)/ops,ops);
 }
 static void b_call(void){
     static volatile int s; const int N = 1000000; unsigned long t0 = k->tsc();

@@ -124,6 +124,9 @@ int main(int argc, char **argv){
         }
     }
 done:
-    printf(ESC "[0m" CLS);
-    return 0;
+  printf(ESC "[0m" CLS);
+  for (int i = 0; i < nl; i++)
+    k->free(L[i].s);
+  k->free(L);
+  return 0;
 }
