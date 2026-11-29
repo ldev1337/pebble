@@ -1,0 +1,2 @@
+Files here live on SlabFS (read-only). Use /tmp for scratch:
+  echo hello > /tmp/a ; cat /tmp/a

@@ -1,0 +1,29 @@
+ls
+ls -l /os/prog
+cat /etc/motd
+cd /os/prog ; pwd ; cd .. ; pwd
+hello
+args one "two words" 'three $USER' $USER ${HOME}x \$lit
+calc "(2+3)*0x10 - 7 % 4"
+calc 1/0
+fib 15
+hexdump /etc/motd 32
+sysinfo
+echo hi > /tmp/a ; echo there >> /tmp/a ; cat /tmp/a ; ls /tmp
+hexdump /tmp/a
+set X=42 ; echo X is $X, status $?
+false || echo or-ran ; true && echo and-ran ; false && echo SHOULD-NOT
+echo "unterminated
+echo a && 
+; echo
+echo a | cat
+nosuchcmd
+/os/prog/hello
+cat /etc/motd > /home/x
+rm /tmp/a ; ls /tmp
+echo trailing # a comment ; echo not-run
+echo '#notcomment' x#y
+cat /nonexistent
+cd /nonexistent
+mem
+disk
