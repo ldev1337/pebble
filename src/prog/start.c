@@ -1,4 +1,4 @@
-/* crt0 for every program: _start(argc, argv, api) -> main(). */
+/* crt0: _start(argc, argv, api) -> main(). Freestanding PIE; only memset/memcpy are provided. */
 #include "ulib.h"
 #undef printf
 const struct kapi *k;

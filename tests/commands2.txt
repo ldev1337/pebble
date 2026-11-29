@@ -1,0 +1,4 @@
+cat /home/persist.txt
+ls -l /home
+cat /home/copy.txt | wc
+free

@@ -1,2 +1,8 @@
-Files here live on SlabFS (read-only). Use /tmp for scratch:
-  echo hello > /tmp/a ; cat /tmp/a
+Files on / are persistent: save from the editor (Ctrl-S) and they survive reboot.
+/tmp is RAM, /proc is generated text.
+
+Try:
+  edit /home/notes.txt
+  yes hello | head -n 3 | wc
+  for f in /os/prog/*; do echo $f; done | grep -c e
+  spin 5 &          then run `top` in another pane (Ctrl-B 2)

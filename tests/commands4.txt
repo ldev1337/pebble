@@ -1,0 +1,11 @@
+@mute
+@keys <LEFT><LEFT><LEFT><UP>
+tetris &
+sleep 0.3
+@keys <RIGHT><DOWN><DOWN><DOWN>
+sleep 0.2
+@screencolors
+@keys q
+wait
+@unmute
+echo tetris-exited-ok

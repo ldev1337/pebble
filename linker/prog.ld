@@ -1,12 +1,14 @@
-/* ELF64 user programs: ET_EXEC, linked at 16 MiB, one RWX PT_LOAD (no ELF header mapped). */
+/* Position-independent ELF64 (ET_DYN) programs: linked at 0, relocated by the kernel loader. */
 ENTRY(_start)
-PHDRS { image PT_LOAD FLAGS(7); }
 SECTIONS
 {
-    . = 0x1000000;
-    .text   : { *(.text._start) *(.text .text.*) } :image
-    .rodata : { *(.rodata .rodata.*) } :image
-    .data   : { *(.data .data.*) } :image
-    .bss    : { *(.bss .bss.*) *(COMMON) } :image
-    /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
+    . = 0;
+    .text         : { *(.text._start) *(.text .text.*) }
+    .rodata       : { *(.rodata .rodata.*) }
+    .data.rel.ro  : { *(.data.rel.ro*) }
+    .dynamic      : { *(.dynamic) }
+    .data         : { *(.data .data.*) *(.got*) }
+    .bss          : { *(.bss .bss.*) *(COMMON) }
+    .rela.dyn     : { *(.rela.*) }
+    /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) *(.interp) *(.dynsym) *(.dynstr) *(.hash) *(.gnu.hash) }
 }

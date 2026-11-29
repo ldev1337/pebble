@@ -51,10 +51,10 @@ int main(int argc, char **argv){
     uint32_t ksec = (nk + 511) / 512;
     if (ksec > SLAB_KERNEL_MAX) die("kernel too large (max 448 KiB)", 0);
 
-    walk(argv[5], ""); add("/tmp", 1, 0, 0);                     /* /tmp = ramfs mountpoint */
+    walk(argv[5], ""); add("/tmp", 1, 0, 0); add("/proc", 1, 0, 0);   /* mount points */
     qsort(items, nitems, sizeof *items, cmp);
 
-    uint32_t slots = 128; while (slots < (uint32_t)nitems * 2) slots <<= 1;
+    uint32_t slots = 512; while (slots < (uint32_t)nitems * 2) slots <<= 1;
     uint32_t table_sectors = slots * SLAB_ENT_SIZE / 512;
     uint32_t data_lba = align_up(SLAB_TABLE_LBA + table_sectors, 8);
     uint32_t lba = data_lba;
@@ -68,12 +68,14 @@ int main(int argc, char **argv){
         while (tab[s].used) s = (s + 1) & (slots - 1);
         tab[s] = e;
     }
-    uint32_t total = align_up(lba, 2048); if (total < 8192) total = 8192;
+    uint32_t mb = getenv("PEBBLE_IMG_MB") ? (uint32_t)atoi(getenv("PEBBLE_IMG_MB")) : 16;
+    uint32_t total = align_up(lba, 2048) + 4096;                 /* data + at least 2 MiB of free log space */
+    if (total < mb * 2048) total = mb * 2048;
     unsigned char *img = calloc(total, 512);
     memcpy(img, s1, 512); memcpy(img + 512, s2, n2);
     struct slab_super sb; memset(&sb, 0, sizeof sb);
     sb.magic = SLAB_MAGIC; sb.version = 1; sb.kernel_lba = SLAB_KERNEL_LBA; sb.kernel_sectors = ksec;
-    sb.table_lba = SLAB_TABLE_LBA; sb.table_slots = slots; sb.data_lba = data_lba; sb.total_sectors = total;
+    sb.table_lba = SLAB_TABLE_LBA; sb.table_slots = slots; sb.data_lba = data_lba; sb.total_sectors = total; sb.free_lba = lba;
     memcpy(sb.label, "PEBBLE", 6);
     memcpy(img + SLAB_SB_LBA * 512, &sb, sizeof sb);
     memcpy(img + SLAB_KERNEL_LBA * 512, kn, nk);
@@ -84,7 +86,7 @@ int main(int argc, char **argv){
     }
     FILE *o = fopen(argv[1], "wb"); if (!o) die("cannot write", argv[1]);
     fwrite(img, 512, total, o); fclose(o);
-    printf("mkimage: %s  %u MiB | kernel %u sect | %d entries / %u slots | data@%u\n",
-           argv[1], total / 2048, ksec, nitems, slots, data_lba);
+    printf("mkimage: %s  %u MiB | kernel %u sect | %d entries / %u slots | data@%u | log head@%u (%u KiB free)\n",
+           argv[1], total / 2048, ksec, nitems, slots, data_lba, lba, (total - lba) / 2);
     return 0;
 }

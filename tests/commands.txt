@@ -1,29 +1,42 @@
-ls
-ls -l /os/prog
-cat /etc/motd
-cd /os/prog ; pwd ; cd .. ; pwd
+echo hello world
+ls /os/prog | wc
 hello
-args one "two words" 'three $USER' $USER ${HOME}x \$lit
+args a "b c" $USER 'no $expand'
 calc "(2+3)*0x10 - 7 % 4"
-calc 1/0
-fib 15
-hexdump /etc/motd 32
-sysinfo
-echo hi > /tmp/a ; echo there >> /tmp/a ; cat /tmp/a ; ls /tmp
-hexdump /tmp/a
-set X=42 ; echo X is $X, status $?
-false || echo or-ran ; true && echo and-ran ; false && echo SHOULD-NOT
+seq 1 5 | grep 3
+yes hello | head -n 3
+yes | head -n 2 | wc
+for i in 1 2 3; do echo n$i; done
+i=0; while test $i -lt 3; do i=$((i+1)); echo i=$i; done
+if test -f /etc/motd; then echo has-motd; else echo no-motd; fi
+echo $(echo nested $((6*7)))
+echo hi > /tmp/a; echo there >> /tmp/a; cat /tmp/a; wc /tmp/a
+cat < /tmp/a | wc
+ls /os/p*/h*
+echo "x$(echo y z)w" a${NOPE:-dflt}b
+tdemo
+cp /etc/motd /home/copy.txt; ls /home; cat /home/copy.txt | wc
+mkdir /home/d; echo x > /home/d/f; ls /home/d; rm /home/d/f; rm /home/d; ls /home
+echo persisted-across-reboot > /home/persist.txt; cat /home/persist.txt
+(echo sub1; echo sub2) | wc
+{ echo g1; echo g2; } > /tmp/g; cat /tmp/g
+true && echo and; false || echo or; ! false && echo neg
+sleep 0.1 & echo bg-started; wait; echo bg-done
+alias hi='echo aliased'; hi there
+source /home/demo.sh
+cat /proc/mem | head -n 2
+ps
+ps -t
+free
+uptime
+top -n 1
+nosuchcmd; echo status=$?
 echo "unterminated
+if true; then
 echo a && 
-; echo
-echo a | cat
-nosuchcmd
-/os/prog/hello
-cat /etc/motd > /home/x
-rm /tmp/a ; ls /tmp
-echo trailing # a comment ; echo not-run
-echo '#notcomment' x#y
-cat /nonexistent
-cd /nonexistent
-mem
-disk
+echo end
+bench call ctx pipe fs disk mem spawn
+echo done > /nonexistent/dir/file
+hexdump /etc/motd 32
+time echo timed
+type ls hello hi

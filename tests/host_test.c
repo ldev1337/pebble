@@ -1,53 +1,103 @@
-/* Host-side harness: runs the REAL shell/parser/VFS/SlabFS/ramfs/heap/ELF-loader code
- * against build/pebble.img. ATA is mocked by a file, the console by stdout, and the
- * 16 MiB program window by mmap(MAP_FIXED). Reads command lines from stdin.        */
+/* Host harness: the REAL scheduler (asm context switch), pipes, spawn/wait, PIE ELF loader, SlabFS (with writes),
+ * VFS, procfs, terminal emulator, parser and shell run in a normal process. Mocked: ATA (a file), UART (stdout),
+ * PIT/IRQs (no preemption: switches happen when tasks block/exit), heap arena = mmap(RWX).                     */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <sys/mman.h>
 #undef memcpy
 #include "../src/kernel/kernel.h"
 #include "../src/kernel/lib.c"
 #include "../src/kernel/heap.c"
-#include "../src/kernel/parser.c"
+#include "../src/kernel/term.c"
+#include "../src/kernel/sched.c"
+#include "../src/kernel/io.c"
 #include "../src/kernel/vfs.c"
 #include "../src/kernel/slabfs.c"
 #include "../src/kernel/ramfs.c"
+#include "../src/kernel/procfs.c"
 #include "../src/kernel/elf.c"
 #include "../src/kernel/api.c"
+#include "../src/kernel/parser.c"
 
-volatile int in_program; long prog_env[8];
+u64 irq_count, tick_count;
 char ata_model[41] = "FILE"; u32 ata_sectors;
-static FILE *img; static char *cap; static size_t capn, capc; static int capturing;
+static FILE *img;
 int ata_init(void){ return 0; }
 int ata_read(u32 lba, u32 n, void *b){ fseek(img, (long)lba * 512, SEEK_SET); return fread(b, 512, n, img) == n ? 0 : -1; }
-int ata_write(u32 l, u32 n, const void *b){ (void)l; (void)n; (void)b; return -1; }
-unsigned con_scrolls; int con_has_serial;
-void con_init(void){} void con_clear(void){} void con_setcolor(int f, int b){ (void)f; (void)b; }
-void con_sync(void){} int con_getpos(void){ return 0; } void con_setpos(int p){ (void)p; } void con_serial_mute(int m){ (void)m; }
-void kputc(int c){ if (capturing) { if (capn + 1 >= capc) { capc = capc ? capc * 2 : 64; cap = realloc(cap, capc); } cap[capn++] = c; } else putchar(c); }
-void kputs(const char *s){ while (*s) kputc(*s++); }
-void con_capture_begin(void){ capn = 0; capturing = 1; }
-char *con_capture_end(size_t *n){ capturing = 0; *n = capn; char *r = kmalloc(capn + 1); memcpy(r, cap, capn); return r; }
-int kb_getkey(void){ return -1; }
-
+int ata_write(u32 lba, u32 n, const void *b){ fseek(img, (long)lba * 512, SEEK_SET); int r = fwrite(b, 512, n, img) == n ? 0 : -1; fflush(img); return r; }
+void panic(const char *m, struct regs *r){ (void)r; fprintf(stderr, "PANIC: %s\n", m); exit(99); }
+static int muted;
+void serial_write(const char *b, size_t n){          /* strip ANSI CSI for readable logs */
+    static int esc; if (muted) return;
+    for (size_t i = 0; i < n; i++) {
+        char c = b[i];
+        if (esc == 0 && c == 27) { esc = 1; continue; }
+        if (esc == 1) { esc = (c == '[') ? 2 : 0; continue; }
+        if (esc == 2) { if ((c >= '@' && c <= '~')) esc = 0; continue; }
+        putchar(c);
+    }
+}
 #define main shell_main_unused
 #include "../src/kernel/shell.c"
 #undef main
 
+static volatile int done;
+extern u16 hostvga[80 * 25];
+static void feed_or_screen(const char *c){
+    if (!strncmp(c, "screen", 6)) {
+        int colors = c[6] == 'c';
+        printf("+--------------------------------------------------------------------------------+\n");
+        for (int r = 0; r < 25; r++) { char b[81]; int n = 80; for (int i = 0; i < 80; i++) { char ch = hostvga[r * 80 + i] & 0xFF; int bg = (hostvga[r * 80 + i] >> 12) & 15; b[i] = (colors && (ch == ' ' || !ch) && bg && bg != 7) ? '#' : (ch ? ch : ' '); } while (n && b[n - 1] == ' ') n--; b[n] = 0; printf("|%s\n", b); }
+        printf("+--------------------------------------------------------------------------------+\n"); return;
+    }
+    if (!strncmp(c, "keys ", 5)) {
+        c += 5;
+        while (*c) {
+            if (*c == '<') { const char *e = strchr(c, '>'); if (!e) break; int len = (int)(e - c) - 1; const char *n = c + 1; int k = 0;
+                if (!strncmp(n, "UP", len)) k = KEY_UP; else if (!strncmp(n, "DOWN", len)) k = KEY_DOWN; else if (!strncmp(n, "LEFT", len)) k = KEY_LEFT;
+                else if (!strncmp(n, "RIGHT", len)) k = KEY_RIGHT; else if (!strncmp(n, "HOME", len)) k = KEY_HOME; else if (!strncmp(n, "END", len)) k = KEY_END;
+                else if (!strncmp(n, "DEL", len)) k = KEY_DEL; else if (!strncmp(n, "BS", len)) k = '\b'; else if (!strncmp(n, "ENTER", len)) k = '\n'; else if (!strncmp(n, "SP", len)) k = ' ';
+                if (k) term_push(0, k); c = e + 1; }
+            else if (*c == '^' && c[1]) { term_push(0, c[1] & 0x1F); c += 2; }
+            else term_push(0, *c++);
+        }
+        return;
+    }
+    if (!strncmp(c, "mute", 4)) { muted = 1; return; }
+    if (!strncmp(c, "unmute", 6)) { muted = 0; return; }
+    if (!strncmp(c, "layout ", 7)) term_layout(c[7] - '0');
+}
+static int driver(int argc, char **argv){
+    (void)argc; (void)argv;
+    struct shell *sh = shell_new(0); cur->proc->sh = sh; cur->proc->term = 0;
+    char line[512];
+    while (fgets(line, sizeof line, stdin)) {
+        line[strlen(line) - 1] = 0; if (!line[0]) continue;
+        if (line[0] == '@') { feed_or_screen(line + 1); continue; }
+        printf("$ %s\n", line); fflush(stdout);
+        int inc = 0; sh->status = run_text(sh, line, &inc);
+        if (inc) printf("[incomplete input]\n");
+        printf("[status %d]\n", sh->status); fflush(stdout);
+    }
+    done = 1; return 0;
+}
 int main(int argc, char **argv){
     (void)argc;
-    img = fopen(argv[1], "rb"); if (!img) { perror("img"); return 1; }
-    void *w = mmap((void *)PROG_BASE, PROG_LIMIT - PROG_BASE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_FIXED | MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
-    if (w == MAP_FAILED) { perror("mmap 16MiB window"); return 1; }
-    heap_init(malloc(8 << 20), 8 << 20);
+    img = fopen(argv[1], "r+b"); if (!img) { perror("img"); return 1; }
+    size_t hs = HEAP_SIZE;
+    void *arena = mmap(0, hs, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
+    if (arena == MAP_FAILED) { perror("mmap"); return 1; }
+    heap_init(arena, hs);
+    struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a); u64 t0 = rdtsc(); nanosleep(&(struct timespec){0, 50000000}, 0);
+    clock_gettime(CLOCK_MONOTONIC, &b); u64 t1 = rdtsc();
+    sched_init(); tsc_khz = (t1 - t0) / (((b.tv_sec - a.tv_sec) * 1000000000L + (b.tv_nsec - a.tv_nsec)) / 1000000L);
+    term_init(); io_init();
     int r = vfs_init(); if (r) { printf("vfs_init failed %d\n", r); return 1; }
-    env_set("PATH", "/os/prog"); env_set("HOME", "/home"); env_set("USER", "root");
-    char line[256];
-    while (fgets(line, sizeof line, stdin)) {
-        line[strlen(line) - 1] = 0;
-        printf("$ %s\n", line); exec_line(line);
-        printf("[status %d]\n", shell_status);
-    }
+    struct spawn sp; memset(&sp, 0, sizeof sp); char *av[] = { "driver", 0 };
+    sp.kfn = driver; sp.name = "driver"; sp.argc = 1; sp.argv = av;
+    int pid = proc_spawn(&sp); if (pid < 0) { printf("spawn driver: %d\n", pid); return 1; }
+    while (!done) schedule();                         /* boot task == idle */
     return 0;
 }

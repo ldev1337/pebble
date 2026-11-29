@@ -1,7 +1,7 @@
 #include "kernel.h"
-/* /tmp: flat, volatile, heap-backed. Supports create/write/truncate/unlink. */
+/* /tmp: flat, volatile, heap-backed. */
 #define NR 32
-#define MAXF (1u << 20)
+#define MAXF (4u << 20)
 static struct rf { int used; char name[32]; u8 *buf; u32 size, cap; } rf[NR];
 
 void ramfs_init(void){ memset(rf, 0, sizeof rf); }
@@ -57,4 +57,5 @@ static int r_unlink(struct mount *m, const char *rel){
     (void)m; int i = rfind(rel); if (i < 0) return E_NOENT;
     kfree(rf[i].buf); rf[i].used = 0; return 0;
 }
-const struct fsops ram_ops = { r_lookup, r_read, r_write, r_readdir, r_create, r_trunc, r_unlink };
+const struct fsops ram_ops = { .lookup = r_lookup, .read = r_read, .write = r_write, .readdir = r_readdir,
+                               .create = r_create, .truncate = r_trunc, .unlink = r_unlink };

@@ -54,6 +54,9 @@ const char *kstrerror(int e){
     case E_NFILE: return "too many open files";
     case E_NOSPC: return "no space left";
     case E_ROFS: return "read-only file system";
+    case E_PIPE: return "broken pipe";
+    case E_NOTEMPTY: return "directory not empty";
+    case E_SRCH: return "no such process";
     default: return "error";
     }
 }
@@ -115,4 +118,17 @@ int kprintf(const char *f, ...){
     char b[512]; va_list ap; va_start(ap, f);
     int r = kvsnprintf(b, sizeof b, f, ap); va_end(ap);
     kputs(b); return r;
+}
+
+char klog_buf[8192]; unsigned klog_len;
+void klog(const char *f, ...){
+    char b[256]; va_list ap; va_start(ap, f);
+    int n = kvsnprintf(b, sizeof b, f, ap); va_end(ap);
+    if (n >= (int)sizeof b) n = sizeof b - 1;
+    if (klog_len + n >= sizeof klog_buf) {                 /* drop oldest half */
+        unsigned h = sizeof klog_buf / 2;
+        memmove(klog_buf, klog_buf + h, klog_len - h); klog_len -= h;
+    }
+    memcpy(klog_buf + klog_len, b, n); klog_len += n;
+    term_write(0, b, n);
 }

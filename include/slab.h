@@ -7,6 +7,8 @@
  *  LBA 1088..   name table: open-addressed hash table of 64-byte entries,
  *               keyed by FNV-1a of the *full path*  (no on-disk directory tree)
  *  data_lba..   file data: every file is ONE contiguous extent, 4 KiB aligned
+ *               new/overwritten files are appended at free_lba (log-structured)
+ *  entry.used   0 empty, 1 live, 2 tombstone (deleted)
  *
  * Lookup = 1 hash + ~1 probe (table lives in RAM after mount).
  * Read   = 1 ATA command for the whole file. No indirect blocks, no bitmaps.
@@ -36,6 +38,7 @@ struct slab_super {                        /* stage2 reads kernel_lba/sectors at
     uint32_t data_lba;
     uint32_t total_sectors;
     char     label[16];
+    uint32_t free_lba;                     /* log-structured allocator: next free sector */
 } __attribute__((packed));
 
 struct slab_ent {

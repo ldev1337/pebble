@@ -1,0 +1,21 @@
+@mute
+@keys Hello pebble<ENTER>second line<UP><HOME>X<ENTER>^S^Q
+edit /tmp/e.txt
+@unmute
+cat /tmp/e.txt
+@mute
+@keys ^Q
+edit /home/notes.txt
+@unmute
+@layout 3
+@screen
+@layout 1
+@keys <LEFT><LEFT><SP>
+@mute
+tetris &
+sleep 0.4
+@screen
+@keys q
+wait
+@unmute
+top -n 1 | head -n 3

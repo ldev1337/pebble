@@ -1,105 +1,105 @@
-# Pebble — a minimal x86_64 OS quick start
+# Pebble 0.2 — a tiny preemptive x86_64 OS
 
-Single core · VGA text · custom BIOS bootloader · ATA PIO · **SlabFS** (custom disk layout) ·
-tiny VFS · heap allocator · real ELF64 loader · line-editing shell with a proper parser.
-~2k lines of C/asm, no external dependencies besides `gcc` + `binutils` + `make`.
+Single core · preemptive scheduler · processes + threads · pipes · PIE ELF64 loader · writable log-structured disk
+· 3 split-screen terminals · scripting shell · `top` / `bench` / editor / debug tools · Tetris.  ~6k lines, no libc,
+build needs only `gcc` + binutils + `make`.
 
 ```
-make            # -> build/pebble.img
-make run        # QEMU window (keyboard = PS/2).  Serial also mirrored to your terminal
-make run-nox    # no window: shell over the serial console (-nographic)
-make test       # host-side tests of shell/parser/VFS/SlabFS/ELF loader (no QEMU needed)
+make              # build/pebble.img
+make run          # QEMU window  (keyboard = PS/2, COM1 mirrored to your terminal)
+make run-nox      # shell over the serial console (-nographic); arrows/Home/End work too
+make test         # 22 automated checks on the REAL kernel code (no QEMU needed): scheduler, pipes, ELF, SlabFS, shell, editor, tetris
 ```
-Requires: `gcc`, `binutils` (`as ld objcopy`), `make`; `qemu-system-x86_64` to run.
-Cross compiler? `make CC=x86_64-elf-gcc LD=x86_64-elf-ld OBJCOPY=x86_64-elf-objcopy`.
-Real hardware: `dd if=build/pebble.img of=/dev/sdX` on a **legacy-BIOS** machine with an IDE/compat-mode disk (ATA PIO on 0x1F0).
+Run with ≥ 64 MiB RAM (`-m 128M`). Cross compiler: `make CC=x86_64-elf-gcc LD=x86_64-elf-ld OBJCOPY=x86_64-elf-objcopy`.
+Real hardware: `dd if=build/pebble.img of=/dev/sdX` on a legacy-BIOS machine with an IDE/compat-mode disk.
 
-## Try it
+## First five minutes
 ```
-pebble:/ $ help
-pebble:/ $ ls -l /os/prog
-pebble:/ $ calc "(2+3)*0x10 - 7 % 4"
-pebble:/ $ fib 30 > /tmp/f ; cat /tmp/f
-pebble:/ $ set N=12 ; fib $N && echo ok || echo failed
-pebble:/ $ hexdump /etc/motd 64
-pebble:/ $ args "two words" 'no $expand' $USER
-pebble:/ $ sysinfo
-pebble:/ $ disk          # SlabFS superblock/table stats
+help                        ls /os/prog               tetris          # Left/Right/Up/Down/Space, p pause, q quit
+split 2   (or Ctrl-B 2)     F2 → focus pane 2         spin 5 &        # burn CPU in the background
+top                         # in the other pane: live per-task CPU%     (q quits)
+bench                       edit /home/notes.txt      # Ctrl-S saves to disk — survives reboot
+yes hi | head -n 3 | wc     for f in /os/prog/*; do echo $f; done | grep -c e
+source /home/demo.sh        crash div0                # program dies with a register dump; system lives
 ```
+
+## Screen: 1–3 horizontal panes
+80×25 is split top→bottom into 1, 2 or 3 panes, each with a 1-row header (pane 1's header is a live status bar:
+cpu %, heap, uptime, procs). Heights: 24 / 12+11 / 8+7+7 rows. Every pane is a separate virtual terminal with its own
+shell; hidden terminals keep running and keep their screen contents.
+`Ctrl-B 1|2|3` layout · `Ctrl-B o` next pane · `F1/F2/F3` focus VT (opens it if hidden) · `Ctrl-B Ctrl-B` literal ^B ·
+`split N` builtin. Terminals understand an ANSI subset (cursor moves, `H J K m`, 16 fg/bg colours, `?25h/l`), so programs just
+`printf` escape codes. Output of the focused terminal is mirrored to COM1, input comes from PS/2 *and* COM1.
+
+## Processes, threads, scheduling
+* **Task** = thread (own stack). **Process** = threads sharing an image, fd table (16), cwd, controlling terminal, pgid.
+* 100 Hz timer, round-robin, TSC-exact CPU accounting. **Kernel code runs with interrupts off** — it is never re-entered, so the
+  kernel needs *no locks*. **Program code runs with interrupts on** and is preempted; kernel tasks (shells, builtins) are cooperative
+  and block on events. Every kernel API call is a short IF=0 critical section (≈40 ns), blocking calls just switch tasks inside it.
+* Programs are **position-independent ELF64 (ET_DYN)**: the loader validates headers + every `PT_LOAD`, allocates one image in the heap,
+  copies segments, zeroes `.bss`, applies `R_X86_64_RELATIVE` from `PT_DYNAMIC` (anything else is rejected). Many programs coexist.
+* API (`include/kapi.h`): `spawn wait kill exit getpid`, `thread_create/join/exit gettid`, `sem_wait/post` (mutex = semaphore of 1),
+  `yield sleep_ms ms tsc`, fds `read write open close dup2 pipe`, fs `readdir stat mkdir unlink`, `malloc free realloc`, tty `getkey pollkey tty_size`.
+* A fault in a program prints a register dump, appends to `/proc/crash`, kills that process only. `Ctrl-C` kills the foreground job
+  (even a busy loop — thanks to preemption). Kernel faults panic with registers.
+
+## Shell (parser = recursive descent → AST, words expanded lazily)
+```
+a | b | c     a && b     a || b     a ; b     a &     ! a     ( subshell )     { group; }
+if … ; then … ; elif … ; else … ; fi        while/until … ; do … ; done        for x in a b *.txt ; do … ; done
+> >> < 2> 2>>  2>&1  >&2       $VAR ${V:-default} $? $$ $# $1..      $(cmd)   $((1+2*x))      * ? [a-z] (any path depth)
+'single'  "double $x"  \escape  # comment  ~      aliases      multi-line input (> prompt)      scripts: source f / ./x.sh
+```
+Builtins: `help cd pwd echo ls cat set/export env unset alias unalias history jobs wait kill clear split source test/[ read time type
+true false : disk ver reboot halt`. Programs live in `/os/prog`; `time cmd` prints real time and Mcycles.
+Line editor: ←/→ Home/End Del, ↑/↓ history, Tab completes commands and paths, Ctrl-A/E/U/L/C. `/etc/profile` runs at start (aliases).
+
+## Monitoring = plain text in /proc (tools are ordinary programs)
+`/proc/{tasks,procs,mem,cpu,uptime,mounts,log,crash,irq,version}` generated on open. Programs: `ps [-t]`, `top [-n N]`, `free`, `uptime`;
+`dmesg` is an alias for `cat /proc/log`. Add your own tool by parsing a file — no new syscalls needed.
+
+## Benchmark
+`bench [cpu mem alloc call ctx pipe disk fs spawn]` — integer throughput, memcpy MiB/s, malloc+free ns, kernel-call ns, **context-switch ns**
+(semaphore ping-pong between two threads), pipe MiB/s, ATA PIO read KiB/s, open+close ns, **spawn+wait µs** (ELF read+relocate+run+reap).
+
+## Editor, debug tools, game (all ordinary ELF programs in `src/prog/`)
+* `edit FILE` — full-screen: arrows, PgUp/PgDn, Home/End, Ctrl-S save, Ctrl-Q quit, Ctrl-F find, Ctrl-G goto, Ctrl-K/Ctrl-U cut/paste line; redraws on pane resize.
+* `peek ADDR [LEN]`, `poke ADDR VAL [size]` (ring 0 memory, first 1 GiB), `crash unmapped|div0|ud2|gp|hang`, `dmesg`, `hexdump`, `ps -t`, `top`.
+  Crash reports give `entry+offset` of the faulting `rip` (use `objdump -d build/prog/NAME`).
+* `tetris` — colour cells = two spaces with a background colour; needs a 22-row pane (`Ctrl-B 1`).
+* Utilities: `wc grep head seq yes sleep cp mv mkdir rm calc fib args hello spin tdemo`.
+
+## Disk layout: SlabFS (custom, log-structured, writable)
+```
+LBA 0 stage1 | 1..16 stage2 | 32 superblock | 64.. kernel | 1152.. NAME TABLE (512 × 64-byte slots) | data: contiguous 4 KiB-aligned extents
+```
+* **Names, not trees.** A file is `{full path, lba, size}` in an open-addressed hash table keyed by FNV-1a of the *whole path*; the table is
+  cached in RAM → `open()` is one hash + ~1 probe (≈80 ns). No inodes, indirect blocks or bitmaps.
+* **One ATA command per read:** every file is a single contiguous extent; the driver reads straight into the caller's buffer.
+* **Writes append.** Saving a file buffers it in RAM; on `close` the new extent is written at the log head, then the superblock log head,
+  then the 64-byte name entry (data → head → name, so a crash leaks space but never exposes garbage). Overwrites orphan the old extent;
+  delete = tombstone. `free` shows live vs. log usage. Mount points: `/tmp` RAM, `/proc` generated.
+* Limits: path ≤ 39 chars, 384 live names at 75% load, no compaction yet (`PEBBLE_IMG_MB=64 make` for a bigger log).
+
+## Memory map
+`0x10000` kernel (+32 KiB boot/idle stack) · `0x400000–0x4000000` heap (task stacks, ELF images, buffers) · identity-mapped first 1 GiB, 2 MiB pages.
 
 ## Repo map
 ```
-Makefile
-include/slab.h     on-disk format, shared by bootloader/kernel/mkimage
-include/kapi.h     kernel API table given to programs
-src/boot/          stage1.S (MBR) + stage2.S (real -> protected -> long mode)
-src/kernel/        entry.S setjmp.S cpu.c console.c kbd.c heap.c ata.c vfs.c slabfs.c ramfs.c
-                   elf.c parser.c shell.c api.c lib.c main.c
-src/prog/          user programs (hello args fib calc hexdump sysinfo) + start.c (crt0)
-linker/            kernel.ld (flat @0x10000), prog.ld (ELF64 @16 MiB)
-tools/mkimage.c    host tool: packs bootloader + kernel + rootfs/ into the image
-rootfs/            files copied into the image (/etc /home /tmp placeholder)
-tests/             host-side harness + command script
+include/{slab.h,kapi.h}   src/boot/{stage1.S,stage2.S}   src/kernel/{entry.S ctx.S cpu.c input.c term.c sched.c io.c vfs.c slabfs.c ramfs.c
+procfs.c elf.c api.c parser.c shell.c heap.c ata.c lib.c main.c}   src/prog/*.c   linker/   tools/mkimage.c   rootfs/   tests/
 ```
 
-## Boot flow
-1. BIOS loads **stage1** (LBA 0) → reads stage2 (LBA 1–16) with INT 13h extensions.
-2. **stage2** reads the SlabFS superblock (LBA 32), loads the kernel (LBA 64+, ≤448 KiB) to `0x10000`,
-   enables A20, builds an identity map of the first 1 GiB (2 MiB pages), enters long mode, jumps to the kernel.
-3. Kernel: GDT/IDT → heap → ATA identify → mount SlabFS at `/`, ramfs at `/tmp` → shell.
-
-Memory map: `0x10000` kernel (+64 KiB stack in .bss) · `0x400000–0xC00000` heap · `0x1000000–0x4000000` ELF programs. Run QEMU with ≥ 64 MiB.
-
-## Disk layout: SlabFS (custom, not ext/FAT-like)
-```
-LBA 0        stage1 / MBR
-LBA 1..16    stage2
-LBA 32       superblock   {magic "SLAB", kernel_lba/sectors, table_lba/slots, data_lba, ...}
-LBA 64..     kernel image (flat binary)
-LBA 1088..   NAME TABLE: open-addressed hash table, 64-byte entries, key = FNV-1a(full path)
-data_lba..   FILE DATA: each file = ONE contiguous extent, 4 KiB aligned
-```
-* **No directory tree, inodes, indirect blocks or allocation bitmaps.** A file is `{path, lba, size}`; the *full path*
-  is hashed, so `open("/os/prog/hello")` is one hash + ~1 probe in a table that was read into RAM at mount.
-* **One ATA command per read:** extents are contiguous and aligned; the driver reads straight into the caller's buffer
-  (only the unaligned head/tail go through a 512-byte bounce buffer).
-* Directories are just entries of type DIR; `ls` filters entries whose parent path matches.
-* Limits: paths ≤ 39 chars, read-only on disk (the image is built by `tools/mkimage`). Writable scratch space is `/tmp` (RAM).
-
-## Shell
-Editing: ←/→ Home/End, Backspace/Del, ↑/↓ history (16), Tab completes commands, Ctrl-A/E/U/L/C.
-Parser (`src/kernel/parser.c`), two stages — split then lazy expand, so `set X=1 ; echo $X` works on one line:
-`;` `&&` `||` · `'single'` `"double with $VAR ${VAR} $?"` · `\escapes` · `# comments` · `~` · `> file` `>> file`
-(file under `/tmp`) · clear errors (`unterminated quote`, `syntax error near '&&'`, …). `$?` is the last status.
-Not implemented on purpose: pipes, `<`, background jobs (the parser rejects them with a message).
-
-Command dispatch: builtin → else `PATH` (default `/os/prog`) → else a path containing `/` is run directly.
-Exit codes: 127 not found, 126 not executable, 139 program faulted (the shell survives, see below).
-
-## ELF64 programs
-`src/kernel/elf.c` validates `\x7fELF`, class 64, little-endian, `ET_EXEC`, `EM_X86_64`, header sizes, every `PT_LOAD`
-(filesz ≤ memsz, inside the 16–64 MiB window, inside the file, entry inside a segment) **before** touching memory,
-then copies each segment to its `p_vaddr`, zeroes `.bss`, and calls `entry(argc, argv, &kapi)`.
-
-Add a program: create `src/prog/foo.c` with `int main(int argc, char **argv)`, add `foo` to `PROGS` in the Makefile, `make`.
-It appears as `/os/prog/foo`. Services come from `k->` (see `include/kapi.h`): `printf puts putc malloc free open read write
-close readdir abspath getkey ticks getenv`. Programs are static, freestanding, no libc.
-
-**Design limits:** programs run in **ring 0** in the kernel's address space (no paging protection, no syscalls).
-A CPU exception inside a program is caught, reported, and the shell resumes (`setjmp`/`longjmp`); a wild write can still
-corrupt the kernel. Next steps if you want isolation: add a TSS + user GDT entries, map programs with U/S pages, replace the
-function-pointer table with `syscall`/`sysret`.
-
-## Hacking notes
-* Drivers are fully polled; interrupts stay disabled (PICs masked). Serial (COM1) mirrors the console and is also an input source.
-* `kprintf` supports `%c %s %d %i %u %x %X %p`, `l/ll/z`, width, `0`, `-`, `.prec`.
-* Heap: first-fit, address-ordered free list with split + two-way coalesce (`src/kernel/heap.c`).
-* Kernel must stay under 448 KiB (`mkimage` checks); raise it by moving the load address in `stage2.S` and `kernel.ld`.
+## Design notes / honest limits
+* **Zero-bloat choices:** no locks (IF=0 kernel), no syscall ABI (function table), no VM (identity map), no signals (kill + Ctrl-C), text `/proc` instead of new calls,
+  names-not-trees filesystem, shell scripting instead of a config language.
+* **No memory protection:** programs run in ring 0 in one address space. A wild pointer *inside a program* is caught only if it faults; a stack overflow or bad pointer
+  passed to a kernel call can corrupt the kernel. Isolation path: TSS + ring 3 + per-process page tables + `syscall`.
+* Single core, polled ATA PIO (primary master), fds 0–2 only redirectable, no job suspension (^Z), pipes capped at 4 KiB buffers, `/tmp` flat.
 
 ## Testing status
-Verified in a container without QEMU: everything builds warning-free; the disk image layout is checked byte-for-byte;
-`make test` runs the real parser/shell/VFS/SlabFS/ramfs/heap/ELF-loader code against the built image (programs executed
-for real via the 16 MiB window); bootloader instruction encodings were disassembled and checked. **The BIOS boot path,
-ATA PIO driver, VGA/keyboard drivers and exception stubs have not been booted on QEMU/hardware here** — if something
-misbehaves at boot, start with `make run-nox` and the stage2/ATA code.
-# pebble
+`make test` runs the real scheduler (asm context switch), pipes, spawn/wait, PIE loader, SlabFS reads **and writes** (including a second "boot" that reads back
+earlier writes), VFS, procfs, terminal emulator + 3-pane layout, parser, shell, editor (injected keys), Tetris (VGA screen dump) and the benchmark in a normal process
+(ATA = a file, VGA = a buffer). Bootloader encodings, ISR frame layout and image layout were disassembled/checked.
+**Not yet run on QEMU/hardware (no QEMU here): the BIOS boot path, ATA/PS/2/UART drivers, PIC/PIT/IRQ delivery, timer preemption, and fault recovery.**
+If boot misbehaves, start with `make run-nox`, then `stage2.S`, `cpu.c`, `input.c`.

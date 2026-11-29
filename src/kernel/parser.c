@@ -1,113 +1,244 @@
 #include "parser.h"
+enum { T_EOF, T_NL, T_WORD, T_OP };
+struct tok { int k; const char *s; int len; char op[3]; int fdpre; };
+struct ps { const char *p; struct arena *ar; const char *err; int incomplete, oom; struct tok la; int have; };
 
-static int is_sp(char c){ return c == ' ' || c == '\t'; }
+static void *ar_alloc(struct ps *ps, size_t n){
+    struct arena *a = ps->ar; n = (n + 7) & ~(size_t)7;
+    if (a->n + n > a->cap) { ps->oom = 1; return 0; }
+    void *r = a->p + a->n; a->n += n; memset(r, 0, n); return r;
+}
+static const char *ar_str(struct ps *ps, const char *s, int len){
+    char *d = ar_alloc(ps, len + 1); if (!d) return ""; memcpy(d, s, len); d[len] = 0; return d;
+}
+static int is_op_char(char c){ return c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '<' || c == '>'; }
 
-int parse_split(const char *line, struct seg *segs, int max, const char **err){
-    int n = 0; const char *p = line, *start = line, *cm = 0; char q = 0; int word_start = 1; int prev_conn = CN_SEQ;
-    for (;; p++) {
-        char c = *p;
-        int conn = -1; size_t adv = 0;
-        if (!c) conn = CN_END;
-        else if (q == '\'') { if (c == '\'') q = 0; continue; }
-        else if (q == '"') { if (c == '\\' && p[1]) p++; else if (c == '"') q = 0; continue; }
-        else if (c == '\\') { if (p[1]) p++; word_start = 0; continue; }
-        else if (c == '\'' || c == '"') { q = c; word_start = 0; continue; }
-        else if (c == '#' && word_start) { cm = p; while (p[1]) p++; continue; }
-        else if (c == ';') { conn = CN_SEQ; adv = 1; }
-        else if (c == '&' && p[1] == '&') { conn = CN_AND; adv = 2; }
-        else if (c == '|' && p[1] == '|') { conn = CN_OR; adv = 2; }
-        else if (c == '&') { *err = "background jobs ('&') are not supported"; return -1; }
-        else if (c == '|') { *err = "pipes are not supported (use > redirection)"; return -1; }
-        else { word_start = is_sp(c); continue; }
-
-        if (conn == CN_END && q) { *err = "unterminated quote"; return -1; }
-        /* segment is [start, p) -- trimmed; '#' comments were skipped by advancing p */
-        const char *e = cm ? cm : p; const char *s = start;   /* cut trailing # comment */
-        while (s < e && is_sp(*s)) s++;
-        while (e > s && is_sp(e[-1])) e--;
-        if (s == e) {
-            if (conn == CN_END) {
-                if (prev_conn == CN_AND || prev_conn == CN_OR) { *err = "syntax error: command expected after operator"; return -1; }
-                break;
-            }
-            *err = conn == CN_SEQ ? "syntax error near ';'" : conn == CN_AND ? "syntax error near '&&'" : "syntax error near '||'";
-            return -1;
-        }
-        if (n == max) { *err = "too many commands on one line"; return -1; }
-        segs[n++] = (struct seg){ s, (size_t)(e - s), conn };
-        prev_conn = conn;
-        if (conn == CN_END) break;
-        p += adv - 1; start = p + 1; word_start = 1;
+/* skip a balanced $( ... ) starting at '(' ; returns pointer after ')' or 0 if unterminated */
+const char *parse_skip_paren(const char *p){
+    int d = 0;
+    for (; *p; p++) {
+        if (*p == '\\' && p[1]) { p++; continue; }
+        if (*p == '\'') { p++; while (*p && *p != '\'') p++; if (!*p) return 0; continue; }
+        if (*p == '"') { p++; while (*p && *p != '"') { if (*p == '\\' && p[1]) p++; p++; } if (!*p) return 0; continue; }
+        if (*p == '(') d++;
+        else if (*p == ')' && --d == 0) return p + 1;
     }
+    return 0;
+}
+static int scan_word(struct ps *ps, const char **pp){            /* 0 ok, 1 incomplete */
+    const char *p = *pp;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\n' && !is_op_char(*p)) {
+        if (*p == '\\') { if (p[1]) p += 2; else p++; continue; }
+        if (*p == '\'') { p++; while (*p && *p != '\'') p++; if (!*p) return 1; p++; continue; }
+        if (*p == '"') {
+            p++;
+            while (*p && *p != '"') {
+                if (*p == '\\' && p[1]) { p += 2; continue; }
+                if (*p == '$' && p[1] == '(') { const char *e = parse_skip_paren(p + 1); if (!e) return 1; p = e; continue; }
+                p++;
+            }
+            if (!*p) return 1; p++; continue;
+        }
+        if (*p == '$' && p[1] == '(') { const char *e = parse_skip_paren(p + 1); if (!e) return 1; p = e; continue; }
+        if (*p == '$' && p[1] == '{') { while (*p && *p != '}') p++; if (!*p) return 1; p++; continue; }
+        if (*p == '`') { p++; while (*p && *p != '`') p++; if (!*p) return 1; p++; continue; }
+        p++;
+    }
+    *pp = p; (void)ps; return 0;
+}
+static void lex(struct ps *ps, struct tok *t){
+    const char *p = ps->p; memset(t, 0, sizeof *t);
+    for (;;) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '\\' && p[1] == '\n') { p += 2; continue; }
+        if (*p == '#') { while (*p && *p != '\n') p++; continue; }
+        break;
+    }
+    t->fdpre = -1;
+    if (!*p) { t->k = T_EOF; ps->p = p; return; }
+    if (*p == '\n') { t->k = T_NL; ps->p = p + 1; return; }
+    const char *start = p;
+    if (!is_op_char(*p)) {
+        if (scan_word(ps, &p)) { ps->incomplete = 1; t->k = T_EOF; ps->p = p; return; }
+        int digits = 1; for (const char *q = start; q < p; q++) if (*q < '0' || *q > '9') digits = 0;
+        if (!(digits && (*p == '<' || *p == '>'))) { t->k = T_WORD; t->s = start; t->len = (int)(p - start); ps->p = p; return; }
+        t->fdpre = 0; for (const char *q = start; q < p; q++) t->fdpre = t->fdpre * 10 + (*q - '0');
+    }
+    t->k = T_OP; t->op[0] = *p++;
+    if ((t->op[0] == '&' && *p == '&') || (t->op[0] == '|' && *p == '|') || (t->op[0] == '>' && (*p == '>' || *p == '&')) || (t->op[0] == '<' && *p == '&')) t->op[1] = *p++;
+    ps->p = p;
+}
+static struct tok *peek(struct ps *ps){ if (!ps->have) { lex(ps, &ps->la); ps->have = 1; } return &ps->la; }
+static void eat(struct ps *ps){ ps->have = 0; }
+static int is_op(struct tok *t, const char *o){ return t->k == T_OP && !strcmp(t->op, o); }
+static int is_kw(struct tok *t, const char *w){ return t->k == T_WORD && (int)strlen(w) == t->len && !memcmp(t->s, w, t->len); }
+static int is_term(struct tok *t){
+    return is_kw(t, "then") || is_kw(t, "elif") || is_kw(t, "else") || is_kw(t, "fi") || is_kw(t, "do") ||
+           is_kw(t, "done") || is_kw(t, "}") || is_op(t, ")");
+}
+static struct node *fail(struct ps *ps, const char *m){ if (!ps->err) ps->err = m; return 0; }
+static struct node *need_more(struct ps *ps){ ps->incomplete = 1; return 0; }
+static void skip_nl(struct ps *ps){ while (peek(ps)->k == T_NL) eat(ps); }
+
+static struct node *parse_list(struct ps *ps);
+static struct node *mk(struct ps *ps, int type){ struct node *n = ar_alloc(ps, sizeof *n); if (n) n->type = type; return n; }
+
+static int expect_kw(struct ps *ps, const char *w){
+    skip_nl(ps);
+    struct tok *t = peek(ps);
+    if (t->k == T_EOF) { ps->incomplete = 1; return 0; }
+    if (!is_kw(t, w)) { ps->err = "syntax error: unexpected token"; return 0; }
+    eat(ps); return 1;
+}
+static int parse_redir(struct ps *ps, struct node *n){         /* after seeing a redirection operator */
+    struct tok *t = peek(ps); struct redir *r = ar_alloc(ps, sizeof *r); if (!r) return 0;
+    char c0 = t->op[0], c1 = t->op[1];
+    r->fd = t->fdpre >= 0 ? t->fdpre : (c0 == '<' ? 0 : 1);
+    r->kind = c0 == '<' ? (c1 == '&' ? R_DUP : R_IN) : c1 == '>' ? R_APP : c1 == '&' ? R_DUP : R_OUT;
+    eat(ps);
+    t = peek(ps);
+    if (t->k != T_WORD) { if (t->k == T_EOF && !ps->incomplete) ps->err = "syntax error: missing redirection target"; else if (t->k == T_EOF) ps->incomplete = 1; else ps->err = "syntax error: missing redirection target"; return 0; }
+    r->target = ar_str(ps, t->s, t->len); eat(ps);
+    if (r->kind == R_DUP) r->dupfd = (r->target[0] >= '0' && r->target[0] <= '9') ? r->target[0] - '0' : -1;
+    struct redir **pp = &n->redirs; while (*pp) pp = &(*pp)->next; *pp = r;
+    return 1;
+}
+static void trailing_redirs(struct ps *ps, struct node *n){
+    for (;;) { struct tok *t = peek(ps); if (t->k == T_OP && (t->op[0] == '<' || t->op[0] == '>')) { if (!parse_redir(ps, n)) return; } else if (t->k == T_OP && t->fdpre >= 0) { if (!parse_redir(ps, n)) return; } else return; }
+}
+static int is_assign(const char *s, int len){
+    int i = 0; if (!(s[0] == '_' || (s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z'))) return 0;
+    for (; i < len && (s[i] == '_' || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9')); i++) ;
+    return i < len && s[i] == '=';
+}
+static struct node *parse_simple(struct ps *ps){
+    struct node *n = mk(ps, N_CMD); if (!n) return 0;
+    struct word **wp = &n->words, **ap = &n->assign;
+    for (;;) {
+        struct tok *t = peek(ps);
+        if (t->k == T_WORD) {
+            struct word *w = ar_alloc(ps, sizeof *w); if (!w) return 0;
+            w->s = ar_str(ps, t->s, t->len);
+            if (!n->words && is_assign(t->s, t->len)) { *ap = w; ap = &w->next; }
+            else { *wp = w; wp = &w->next; }
+            eat(ps);
+        } else if (t->k == T_OP && (t->op[0] == '<' || t->op[0] == '>' || t->fdpre >= 0)) { if (!parse_redir(ps, n)) return 0; }
+        else break;
+    }
+    if (!n->words && !n->assign && !n->redirs) return fail(ps, "syntax error: unexpected token");
     return n;
 }
-
-struct ex { struct cmd *c; char *w; char *end; int inword; int quoted_any; int redir_pending; int append; const char **err; };
-
-static int emit(struct ex *x, char ch){
-    if (x->w >= x->end - 1) { *x->err = "line too long"; return -1; }
-    *x->w++ = ch; return 0;
-}
-static int finish(struct ex *x, char *start){
-    if (!x->inword) return 0;
-    if (emit(x, 0)) return -1;
-    if (x->redir_pending) { x->c->redir = start; x->c->append = x->append; x->redir_pending = 0; }
-    else {
-        if (x->c->argc >= MAX_ARGS) { *x->err = "too many arguments"; return -1; }
-        x->c->argv[x->c->argc++] = start;
-    }
-    x->inword = 0; return 0;
-}
-static int expand_var(struct ex *x, const char **pp){
-    const char *p = *pp + 1; char name[24]; int l = 0;           /* p after '$' */
-    if (*p == '?') { char b[12]; ksnprintf(b, sizeof b, "%d", shell_status); p++;
-        for (char *t = b; *t; t++) { if (emit(x, *t)) return -1; }
-        *pp = p - 1; return 0; }
-    if (*p == '{') { p++; while (*p && *p != '}' && l < 23) name[l++] = *p++;
-        if (*p != '}') { *x->err = "bad ${...} substitution"; return -1; } p++; }
-    else { while ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || *p == '_' || (l && *p >= '0' && *p <= '9')) { if (l < 23) name[l++] = *p; p++; } }
-    if (!l) { *pp = *pp; return emit(x, '$'); }                  /* lone '$' stays literal */
-    name[l] = 0;
-    const char *v = env_get(name);
-    for (; v && *v; v++) if (emit(x, *v)) return -1;
-    *pp = p - 1; return 0;
-}
-
-int parse_expand(const struct seg *s, struct cmd *c, const char **err){
-    struct ex x = { c, c->pool, c->pool + POOL, 0, 0, 0, 0, err };
-    c->argc = 0; c->redir = 0; c->append = 0;
-    char *wstart = x.w; char q = 0;
-    const char *p = s->start, *end = s->start + s->len;
-    for (; p < end; p++) {
-        char ch = *p;
-        if (q == '\'') { if (ch == '\'') q = 0; else if (emit(&x, ch)) return -1; continue; }
-        if (q == '"') {
-            if (ch == '"') q = 0;
-            else if (ch == '\\' && p + 1 < end && (p[1] == '"' || p[1] == '\\' || p[1] == '$')) { if (emit(&x, *++p)) return -1; }
-            else if (ch == '$') { if (expand_var(&x, &p)) return -1; }
-            else if (emit(&x, ch)) return -1;
-            continue;
+static struct node *parse_command(struct ps *ps){
+    struct tok *t = peek(ps);
+    if (t->k == T_EOF) return need_more(ps);
+    struct node *n;
+    if (is_kw(t, "if")) {
+        eat(ps); n = mk(ps, N_IF); if (!n) return 0;
+        n->a = parse_list(ps); if (!n->a) return 0;
+        if (!expect_kw(ps, "then")) return 0;
+        n->b = parse_list(ps); if (!n->b) return 0;
+        struct node *tail = n;
+        for (;;) {
+            skip_nl(ps); t = peek(ps);
+            if (is_kw(t, "elif")) {
+                eat(ps); struct node *e = mk(ps, N_IF); if (!e) return 0;
+                e->a = parse_list(ps); if (!e->a) return 0;
+                if (!expect_kw(ps, "then")) return 0;
+                e->b = parse_list(ps); if (!e->b) return 0;
+                tail->c = e; tail = e;
+            } else if (is_kw(t, "else")) {
+                eat(ps); tail->c = parse_list(ps); if (!tail->c) return 0;
+                if (!expect_kw(ps, "fi")) return 0; break;
+            } else { if (!expect_kw(ps, "fi")) return 0; break; }
         }
-        if (is_sp(ch)) { if (finish(&x, wstart)) return -1; wstart = x.w; continue; }
-        if (ch == '>' ) {
-            if (finish(&x, wstart)) return -1;
-            wstart = x.w;
-            if (x.redir_pending || c->redir) { *err = "multiple redirections"; return -1; }
-            x.append = (p + 1 < end && p[1] == '>'); if (x.append) p++;
-            x.redir_pending = 1; continue;
-        }
-        if (ch == '<') { *err = "input redirection '<' is not supported"; return -1; }
-        if (!x.inword) { wstart = x.w; x.inword = 1; }
-        if (ch == '\'' || ch == '"') { q = ch; continue; }       /* quotes keep an (empty) word alive */
-        if (ch == '\\') { if (p + 1 < end) { if (emit(&x, *++p)) return -1; } continue; }
-        if (ch == '$') { if (expand_var(&x, &p)) return -1; continue; }
-        if (ch == '~' && x.w == wstart && (p + 1 == end || p[1] == '/' || is_sp(p[1]))) {
-            const char *h = env_get("HOME"); for (; h && *h; h++) if (emit(&x, *h)) return -1; continue; }
-        if (emit(&x, ch)) return -1;
+    } else if (is_kw(t, "while") || is_kw(t, "until")) {
+        int until = is_kw(t, "until"); eat(ps); n = mk(ps, N_WHILE); if (!n) return 0; n->op = until;
+        n->a = parse_list(ps); if (!n->a) return 0;
+        if (!expect_kw(ps, "do")) return 0;
+        n->b = parse_list(ps); if (!n->b) return 0;
+        if (!expect_kw(ps, "done")) return 0;
+    } else if (is_kw(t, "for")) {
+        eat(ps); n = mk(ps, N_FOR); if (!n) return 0;
+        t = peek(ps);
+        if (t->k == T_EOF) return need_more(ps);
+        if (t->k != T_WORD) return fail(ps, "syntax error: for NAME in ...");
+        n->name = ar_str(ps, t->s, t->len); eat(ps);
+        if (!expect_kw(ps, "in")) return 0;
+        struct word **wp = &n->words;
+        for (;;) { t = peek(ps); if (t->k != T_WORD) break; struct word *w = ar_alloc(ps, sizeof *w); if (!w) return 0; w->s = ar_str(ps, t->s, t->len); *wp = w; wp = &w->next; eat(ps); }
+        t = peek(ps); if (t->k == T_OP && !strcmp(t->op, ";")) eat(ps);
+        if (!expect_kw(ps, "do")) return 0;
+        n->a = parse_list(ps); if (!n->a) return 0;
+        if (!expect_kw(ps, "done")) return 0;
+    } else if (is_kw(t, "{")) {
+        eat(ps); n = mk(ps, N_GROUP); if (!n) return 0;
+        n->a = parse_list(ps); if (!n->a) return 0;
+        if (!expect_kw(ps, "}")) return 0;
+    } else if (is_op(t, "(")) {
+        eat(ps); n = mk(ps, N_GROUP); if (!n) return 0; n->sub = 1;
+        n->a = parse_list(ps); if (!n->a) return 0;
+        skip_nl(ps); t = peek(ps);
+        if (t->k == T_EOF) return need_more(ps);
+        if (!is_op(t, ")")) return fail(ps, "syntax error: expected ')'");
+        eat(ps);
+    } else {
+        if (is_term(t) || (t->k == T_OP && !(t->op[0] == '<' || t->op[0] == '>' || t->fdpre >= 0))) return fail(ps, "syntax error: unexpected token");
+        return parse_simple(ps);
     }
-    if (q) { *err = "unterminated quote"; return -1; }
-    if (finish(&x, wstart)) return -1;
-    if (x.redir_pending) { *err = "syntax error: missing redirect target"; return -1; }
-    c->argv[c->argc] = 0;
-    return 0;
+    trailing_redirs(ps, n);
+    return ps->err || ps->incomplete ? 0 : n;
+}
+static struct node *parse_pipeline(struct ps *ps){
+    struct node *p = mk(ps, N_PIPE); if (!p) return 0;
+    struct tok *t = peek(ps);
+    if (is_kw(t, "!")) { p->neg = 1; eat(ps); }
+    struct node **tail = &p->a;
+    for (;;) {
+        struct node *c = parse_command(ps); if (!c) return 0;
+        *tail = c; tail = &c->next;
+        t = peek(ps);
+        if (is_op(t, "|")) { eat(ps); skip_nl(ps); if (peek(ps)->k == T_EOF) return need_more(ps); continue; }
+        break;
+    }
+    return p;
+}
+static struct node *parse_andor(struct ps *ps){
+    struct node *ao = mk(ps, N_ANDOR); if (!ao) return 0;
+    struct node **tail = &ao->a; int op = 0;
+    for (;;) {
+        struct node *p = parse_pipeline(ps); if (!p) return 0;
+        p->op = op; *tail = p; tail = &p->next;
+        struct tok *t = peek(ps);
+        if (is_op(t, "&&") || is_op(t, "||")) { op = t->op[0] == '&' ? OP_AND : OP_OR; eat(ps); skip_nl(ps); if (peek(ps)->k == T_EOF) return need_more(ps); continue; }
+        break;
+    }
+    return ao;
+}
+static struct node *parse_list(struct ps *ps){
+    struct node *l = mk(ps, N_LIST); if (!l) return 0;
+    struct node **tail = &l->a; int n = 0;
+    for (;;) {
+        while (peek(ps)->k == T_NL || is_op(peek(ps), ";")) eat(ps);
+        struct tok *t = peek(ps);
+        if (t->k == T_EOF || is_term(t)) break;
+        struct node *ao = parse_andor(ps); if (!ao) return 0;
+        *tail = ao; tail = &ao->next; n++;
+        t = peek(ps);
+        if (is_op(t, "&")) { ao->bg = 1; eat(ps); }
+        else if (is_op(t, ";") || t->k == T_NL) eat(ps);
+        else if (t->k != T_EOF && !is_term(t)) return fail(ps, "syntax error: unexpected token");
+    }
+    if (ps->incomplete) return 0;
+    return l;
+}
+int parse_program(const char *text, struct arena *ar, struct node **out, const char **err){
+    struct ps ps; memset(&ps, 0, sizeof ps); ps.p = text; ps.ar = ar; *out = 0;
+    struct node *l = parse_list(&ps);
+    if (ps.oom) { *err = "command too large"; return -1; }
+    if (ps.incomplete) return 1;
+    if (!l) { *err = ps.err ? ps.err : "syntax error"; return -1; }
+    struct tok *t = peek(&ps);
+    if (ps.incomplete) return 1;
+    if (t->k != T_EOF) { *err = "syntax error: unexpected token"; return -1; }
+    *out = l; return 0;
 }

@@ -7,15 +7,17 @@ HOSTCC  ?= cc
 QEMU    ?= qemu-system-x86_64
 
 B       := build
-CFLAGS  := -std=gnu11 -O2 -Wall -Wextra -Wno-missing-field-initializers -ffreestanding -fno-builtin -fno-pic -fno-pie \
+CFLAGS  := -std=gnu11 -O3 -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
            -fno-stack-protector -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables \
-           -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude -msse
+           -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude
 KCFLAGS := $(CFLAGS) -Isrc/kernel
+PCFLAGS := $(CFLAGS) -fPIE -fno-plt -fvisibility=hidden -Wno-unused-function
 LDWARN  := $(shell $(LD) --help 2>/dev/null | grep -q no-warn-rwx-segments && echo --no-warn-rwx-segments)
 
 KSRC    := $(wildcard src/kernel/*.c)
-KOBJ    := $(patsubst src/kernel/%.c,$(B)/k/%.o,$(KSRC)) $(B)/k/entry.o $(B)/k/setjmp.o
-PROGS   := hello args fib calc hexdump sysinfo matrix
+KOBJ    := $(patsubst src/kernel/%.c,$(B)/k/%.o,$(KSRC)) $(B)/k/entry.o $(B)/k/ctx.o
+PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
+           peek poke crash tdemo spin bench edit tetris
 PBIN    := $(addprefix $(B)/prog/,$(PROGS))
 
 all: $(B)/pebble.img
@@ -25,29 +27,34 @@ $(B)/k/%.o: src/kernel/%.c $(wildcard src/kernel/*.h include/*.h) | $(B)/k
 $(B)/k/%.o: src/kernel/%.S | $(B)/k
 	$(CC) $(KCFLAGS) -c $< -o $@
 $(B)/kernel.elf: $(KOBJ) linker/kernel.ld
-	$(LD) -m elf_x86_64 -nostdlib -static -z noexecstack $(LDWARN) -T linker/kernel.ld -Map=$(B)/kernel.map -o $@ $(KOBJ)
+	$(LD) -m elf_x86_64 -nostdlib -static -z noexecstack $(LDWARN) -T linker/kernel.ld -o $@ $(KOBJ)
 $(B)/kernel.bin: $(B)/kernel.elf
-	$(OBJCOPY) -O binary $< $@
+	$(OBJCOPY) -O binary -j .text -j .rodata -j .data $< $@
 
+# Boot stages: link to ELF, then extract ONLY .text (newer binutils add .note.gnu.property, which
+# `ld --oformat binary` would drag into the image and break the exact 512 / 8192 byte sizes).
 $(B)/boot/stage1.bin: src/boot/stage1.S | $(B)/boot
 	$(AS) --64 -o $(B)/boot/stage1.o $<
-	$(LD) -m elf_x86_64 -Ttext=0x7C00 -Map=$(B)/boot/stage1.map -o $(B)/boot/stage1.elf $(B)/boot/stage1.o
+	$(LD) -m elf_x86_64 -Ttext=0x7C00 -o $(B)/boot/stage1.elf $(B)/boot/stage1.o
 	$(OBJCOPY) -O binary -j .text $(B)/boot/stage1.elf $@
+	@test `wc -c < $@` -eq 512 || { echo "stage1 must be 512 bytes, got `wc -c < $@`"; exit 1; }
 $(B)/boot/stage2.bin: src/boot/stage2.S | $(B)/boot
 	$(AS) --64 -o $(B)/boot/stage2.o $<
-	$(LD) -m elf_x86_64 -Ttext=0x7E00 -Map=$(B)/boot/stage2.map -o $(B)/boot/stage2.elf $(B)/boot/stage2.o
+	$(LD) -m elf_x86_64 -Ttext=0x7E00 -o $(B)/boot/stage2.elf $(B)/boot/stage2.o
 	$(OBJCOPY) -O binary -j .text $(B)/boot/stage2.elf $@
+	@test `wc -c < $@` -le 8192 || { echo "stage2 larger than 16 sectors"; exit 1; }
 
 $(B)/prog/%.o: src/prog/%.c src/prog/ulib.h include/kapi.h | $(B)/prog
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(PCFLAGS) -c $< -o $@
 $(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o linker/prog.ld
-	$(LD) -m elf_x86_64 -nostdlib -static -z noexecstack -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -Map=$@.map -o $@ $< $(B)/prog/start.o
+	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -o $@ $< $(B)/prog/start.o
 
 $(B)/mkimage: tools/mkimage.c include/slab.h | $(B)
 	$(HOSTCC) -O2 -Wall -o $@ $<
 
 $(B)/root: $(PBIN) $(shell find rootfs -type f)
-	rm -rf $@ && mkdir -p $@ && cp -r rootfs/. $@/ && mkdir -p $@/os/prog && cp $(PBIN) $@/os/prog/
+	rm -rf $@ && mkdir -p $@ && cp -r rootfs/. $@/ && mkdir -p $@/os/prog $@/data && cp $(PBIN) $@/os/prog/
+	yes 'pebble slab data block' | head -c 1048576 > $@/data/blob.bin
 	touch $@
 
 $(B)/pebble.img: $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/mkimage $(B)/root
@@ -57,16 +64,21 @@ $(B) $(B)/k $(B)/boot $(B)/prog:
 	mkdir -p $@
 
 run: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 128M -serial stdio
+	$(QEMU) -drive file=$<,format=raw,if=ide -m 128M -smp 1 -serial stdio
 run-nox: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 128M -nographic
+	$(QEMU) -drive file=$<,format=raw,if=ide -m 128M -smp 1 -nographic
 clean:
 	rm -rf $(B)
 .PHONY: all run run-nox clean
 
-# Host-side tests: real shell/parser/VFS/SlabFS/ELF loader against the built image (no QEMU needed)
-$(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h) | $(B)
-	$(HOSTCC) -std=gnu11 -O1 -g -w -no-pie -fno-pic -mno-red-zone -fno-builtin -include tests/rename.h -Iinclude -Isrc/kernel -o $@ tests/host_test.c src/kernel/setjmp.S
+# Host-side tests: the real scheduler/pipes/ELF loader/SlabFS/shell run in a process (no QEMU needed)
+$(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h) src/kernel/ctx.S | $(B)
+	$(HOSTCC) -std=gnu11 -O1 -g -w -no-pie -fno-pic -mno-red-zone -fno-builtin -DHOSTTEST -include tests/rename.h -Iinclude -Isrc/kernel -o $@ tests/host_test.c src/kernel/ctx.S
 test: $(B)/pebble.img $(B)/host_test
-	$(B)/host_test $(B)/pebble.img < tests/commands.txt
+	@cp $(B)/pebble.img $(B)/test.img
+	@timeout 120 $(B)/host_test $(B)/test.img < tests/commands.txt  > $(B)/t1.log 2>&1; echo "run1 exit=$$?"
+	@timeout 60  $(B)/host_test $(B)/test.img < tests/commands2.txt > $(B)/t2.log 2>&1; echo "run2 (second boot) exit=$$?"
+	@timeout 60  $(B)/host_test $(B)/test.img < tests/commands3.txt > $(B)/t3.log 2>&1; echo "run3 (editor/panes) exit=$$?"
+	@timeout 60  $(B)/host_test $(B)/test.img < tests/commands4.txt > $(B)/t4.log 2>&1; echo "run4 (tetris) exit=$$?"
+	@sh tests/check.sh $(B)
 .PHONY: test
