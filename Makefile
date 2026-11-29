@@ -17,7 +17,7 @@ LDWARN  := $(shell $(LD) --help 2>/dev/null | grep -q no-warn-rwx-segments && ec
 KSRC    := $(wildcard src/kernel/*.c)
 KOBJ    := $(patsubst src/kernel/%.c,$(B)/k/%.o,$(KSRC)) $(B)/k/entry.o $(B)/k/ctx.o
 PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
-           peek poke crash tdemo spin bench edit tetris
+           peek poke crash tdemo spin bench edit tetris life
 PBIN    := $(addprefix $(B)/prog/,$(PROGS))
 
 all: $(B)/pebble.img
