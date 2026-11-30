@@ -22,6 +22,7 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 #define E_PIPE   (-32)
 #define E_NOTEMPTY (-39)
 #define E_SRCH   (-3)
+#define E_BUSY (-16)
 const char *kstrerror(int e);
 
 /* memory map: kernel 0x10000.. | heap 4 MiB..64 MiB (stacks, ELF images, buffers) */
@@ -147,6 +148,8 @@ long vfs_pread(const struct vnode *vn, u32 off, void *buf, size_t n);
 extern const struct fsops slab_ops, ram_ops, proc_ops;
 int  slabfs_mount(void);
 void slabfs_info(void);
+long slabfs_compact(void); 
+int slabfs_check(void);
 void slab_space(u32 *free_sectors, u32 *total_sectors);
 void ramfs_init(void);
 
@@ -166,6 +169,7 @@ void  fo_put(struct fobj *f);
 long  fo_read(struct fobj *f, void *buf, size_t n);
 long  fo_write(struct fobj *f, const void *buf, size_t n);
 int   fo_pipe(struct fobj **r, struct fobj **w);
+int   fo_slab_busy(void);
 void  io_init(void);
 long  io_read(int fd, void *buf, size_t n);
 long  io_write(int fd, const void *buf, size_t n);

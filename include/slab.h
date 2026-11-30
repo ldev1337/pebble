@@ -61,4 +61,14 @@ static inline uint32_t slab_hash(const char *s)
     while (*s) { h ^= (uint8_t)*s++; h *= 16777619u; }
     return h ? h : 1;
 }
+static inline uint32_t slab_crc_upd(uint32_t c, const void *p, uint32_t n)
+{
+    static const uint32_t T[16] = {0,0x1DB71064,0x3B6E20C8,0x26D930AC,0x76DC4190,0x6B6B51F4,0x4DB26158,0x5005713C,
+        0xEDB88320,0xF00F9344,0xD6D6A3E8,0xCB61B38C,0x9B64C2B0,0x86D3D2D4,0xA00AE278,0xBDBDF21C};
+    const uint8_t *b = p;
+    while (n--) { c ^= *b++; c = (c >> 4) ^ T[c & 15]; c = (c >> 4) ^ T[c & 15]; }
+    return c;
+}
+static inline uint32_t slab_crc32(const void *p, uint32_t n)
+{ uint32_t c = ~slab_crc_upd(~0u, p, n); return c ? c : 1; }   /* 0 = "no checksum" (old images) */
 #endif

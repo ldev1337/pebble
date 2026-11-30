@@ -4,7 +4,9 @@ LD      ?= ld
 OBJCOPY ?= objcopy
 AS      ?= as
 HOSTCC  ?= cc
-QEMU    ?= qemu-system-x86_64
+QEMU     ?= qemu-system-x86_64
+KVM      ?= $(shell [ -w /dev/kvm ] && echo 1 || echo 0)
+KVMFLAGS := $(if $(filter 1,$(KVM)),-enable-kvm -cpu host)
 
 B       := build
 CFLAGS  := -std=gnu11 -O3 -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
@@ -64,9 +66,9 @@ $(B) $(B)/k $(B)/boot $(B)/prog:
 	mkdir -p $@
 
 run: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 128M -smp 1 -serial stdio
+	$(QEMU) -drive file=$<,format=raw,if=ide -m 128M -smp 1 $(KVMFLAGS) -serial stdio
 run-nox: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 128M -smp 1 -nographic
+	$(QEMU) -drive file=$<,format=raw,if=ide -m 128M -smp 1 $(KVMFLAGS) -nographic
 clean:
 	rm -rf $(B)
 .PHONY: all run run-nox clean

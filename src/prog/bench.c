@@ -78,10 +78,34 @@ static void b_spawn(void){
     unsigned long c = k->tsc() - t0;
     line("spawn+wait", "%lu us each  (read ELF from disk, relocate, run, reap)", ns_of(c) / N / 1000, N);
 }
+static void snm(char *b, int i){ const char *p = "/home/s"; int n = 0; while (*p) b[n++] = *p++; if (i > 9) b[n++] = '0' + i / 10; b[n++] = '0' + i % 10; b[n] = 0; }
+static void b_stress(void){
+    enum { N = 48 }; static char buf[4096], rb[64]; char nm[16]; unsigned long t0, c, ms, ops, tot;
+    for (int i = 0; i < 4096; i++) buf[i] = (char)(i * 7);
+    t0 = k->tsc();
+    for (int i = 0; i < N; i++) { snm(nm, i); int fd = k->open(nm, O_WRONLY | O_CREAT | O_TRUNC); if (fd < 0) { puts("stress: create failed\n"); return; }
+        k->write(fd, buf, 4096); if (k->close(fd) < 0) { puts("stress: commit failed\n"); return; } }
+    c = k->tsc() - t0; ms = ms_of(c) ? ms_of(c) : 1;
+    line("fs write", "%lu files/s  (%lu KiB/s, 4 KiB files)", N * 1000UL / ms, N * 4 * 1000UL / ms);
+    tot = 0; t0 = k->tsc();
+    for (int i = 0; i < N; i++) { snm(nm, i); int fd = k->open(nm, O_RDONLY); long n; if (fd < 0) break; while ((n = k->read(fd, rb, 64)) > 0) tot += n; k->close(fd); }
+    c = k->tsc() - t0; ms = ms_of(c) ? ms_of(c) : 1;
+    line("fs read64", "%lu KiB/s  (64-byte reads, %lu KiB)", (tot >> 10) * 1000 / ms, tot >> 10);
+    snm(nm, 0); ops = 0; t0 = k->tsc();
+    for (int r = 0; r < 20; r++) { int fd = k->open(nm, O_RDONLY); char ch; if (fd < 0) break; while (k->read(fd, &ch, 1) == 1) ops++; k->close(fd); }
+    c = k->tsc() - t0;
+    line("fs read1", "%lu ns per 1-byte read  (%lu reads)", ops ? ns_of(c) / ops : 0, ops);
+    t0 = k->tsc();
+    for (int r = 0; r < 20; r++) for (int i = 0; i < 8; i++) { snm(nm, i); int fd = k->open(nm, O_WRONLY | O_CREAT | O_TRUNC); if (fd < 0) { puts("stress: churn open failed\n"); return; }
+        k->write(fd, buf, 4096); k->write(fd, buf, 4096); if (k->close(fd) < 0) { puts("stress: churn commit failed\n"); return; } }
+    c = k->tsc() - t0; ms = ms_of(c) ? ms_of(c) : 1;
+    line("fs churn", "%lu rewrites/s  (160 x 8 KiB; now run: disk compact)", 160000UL / ms, 0);
+    for (int i = 0; i < N; i++) { snm(nm, i); k->unlink(nm); }
+}
 int main(int argc, char **argv){
     if (argc > 1 && !u_strcmp(argv[1], "--noop")) return 0;
     khz = k->tsc_khz();
-    struct { const char *n; void (*f)(void); } t[] = { {"cpu", b_cpu}, {"mem", b_mem}, {"alloc", b_alloc}, {"call", b_call}, {"ctx", b_ctx}, {"pipe", b_pipe}, {"disk", b_disk}, {"fs", b_fs}, {"spawn", b_spawn} };
+    struct { const char *n; void (*f)(void); } t[] = { {"cpu", b_cpu}, {"mem", b_mem}, {"alloc", b_alloc}, {"call", b_call}, {"ctx", b_ctx}, {"pipe", b_pipe}, {"disk", b_disk}, {"fs", b_fs}, {"spawn", b_spawn}, {"stress", b_stress}};
     printf(ESC "[93mPebble bench" ESC "[0m   tsc %lu MHz\n", khz / 1000);
     for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
         int run = argc < 2; for (int a = 1; a < argc; a++) if (!u_strcmp(argv[a], t[i].n)) run = 1;

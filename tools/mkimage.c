@@ -63,7 +63,7 @@ int main(int argc, char **argv){
         struct item *it = &items[i]; struct slab_ent e; memset(&e, 0, sizeof e);
         e.hash = slab_hash(it->path); e.used = 1; e.type = it->dir ? SLAB_T_DIR : SLAB_T_FILE;
         e.plen = (uint16_t)strlen(it->path); strcpy(e.path, it->path);
-        if (!it->dir) { e.size = it->size; e.sectors = (it->size + 511) / 512; e.lba = lba; lba = align_up(lba + e.sectors, 8); }
+        if (!it->dir) { e.size = it->size; e.sectors = (it->size + 511) / 512; e.lba = lba; lba = align_up(lba + e.sectors, 8); e.reserved = it->size ? slab_crc32(it->data, it->size) : 0;}
         uint32_t s = e.hash & (slots - 1);
         while (tab[s].used) s = (s + 1) & (slots - 1);
         tab[s] = e;

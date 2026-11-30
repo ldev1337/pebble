@@ -370,6 +370,8 @@ static int b_split(int argc, char **argv){
     term_layout(argv[1][0] - '0'); return 0;
 }
 static int b_disk(int c, char **v){
+    if (c > 1 && !strcmp(v[1], "compact")) { long r = slabfs_compact(); if (r < 0) { print_err("disk", "compact", (int)r); return 1; } kprintf("reclaimed %lu KiB\n", (unsigned long)r / 2); return 0; }
+    if (c > 1 && !strcmp(v[1], "check")) return slabfs_check() != 0;
     (void)c; (void)v; kprintf("ata0: %s  %u sectors (%u MiB)\n", ata_model, ata_sectors, ata_sectors >> 11); slabfs_info(); return 0;
 }
 static int b_ver(int c, char **v){ (void)c; (void)v; kputs("Pebble 0.2  x86_64, preemptive single core\n"); return 0; }

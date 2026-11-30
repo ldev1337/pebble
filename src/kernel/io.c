@@ -72,7 +72,10 @@ long fo_write(struct fobj *f, const void *buf, size_t n){
     }
     return E_BADF;
 }
-
+int fo_slab_busy(void){
+    for (int i = 0; i < 96; i++) if (pool[i].ref && pool[i].type == F_FILE && pool[i].vn.mnt && pool[i].vn.mnt->ops == &slab_ops) return 1;
+    return 0;
+}
 int fd_install(struct proc *p, struct fobj *f){
     for (int i = 0; i < NFD; i++) if (!p->fd[i]) { p->fd[i] = f; return i; }
     fo_put(f); return E_NFILE;
@@ -84,7 +87,11 @@ int io_open(const char *abs, int flags){
     struct fobj *f; int r = vfs_open(abs, flags, &f); if (r) return r;
     return fd_install(cur->proc, f);
 }
-int io_close(int fd){ struct fobj *f = fdget(fd); if (!f) return E_BADF; cur->proc->fd[fd] = 0; fo_put(f); return 0; }
+int io_close(int fd){
+    struct fobj *f = fdget(fd); if (!f) return E_BADF; cur->proc->fd[fd] = 0; int r = 0;
+    if (f->ref == 1 && f->type == F_MEM && f->commit) { r = vfs_commit(f->commit, f->buf, f->size); kfree(f->commit); f->commit = 0; }
+    fo_put(f); return r;
+}
 int io_dup2(int o, int n){
     struct fobj *f = fdget(o); if (!f || n < 0 || n >= NFD) return E_BADF;
     if (o == n) return n;

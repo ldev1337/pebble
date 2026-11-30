@@ -43,7 +43,7 @@ static int save(void){
     int fd = k->open(fname, O_WRONLY | O_CREAT | O_TRUNC); if (fd < 0) return fd;
     long bytes = 0;
     for (int i = 0; i < nl; i++) { if (k->write(fd, L[i].s, L[i].len) < 0 || k->write(fd, "\n", 1) < 0) { k->close(fd); return -5; } bytes += L[i].len + 1; }
-    k->close(fd); dirty = 0; return (int)bytes;
+    int cr = k->close(fd); if (cr < 0) return cr; dirty = 0; return (int)bytes;
 }
 static void say(const char *m){ int i = 0; while (m[i] && i < 78) { msg[i] = m[i]; i++; } msg[i] = 0; }
 static void render(void){
