@@ -101,5 +101,3 @@ procfs.c elf.c api.c parser.c shell.c heap.c ata.c lib.c main.c}   src/prog/*.c 
 `make test` runs the real scheduler (asm context switch), pipes, spawn/wait, PIE loader, SlabFS reads **and writes** (including a second "boot" that reads back
 earlier writes), VFS, procfs, terminal emulator + 3-pane layout, parser, shell, editor (injected keys), Tetris (VGA screen dump) and the benchmark in a normal process
 (ATA = a file, VGA = a buffer). Bootloader encodings, ISR frame layout and image layout were disassembled/checked.
-**Not yet run on QEMU/hardware (no QEMU here): the BIOS boot path, ATA/PS/2/UART drivers, PIC/PIT/IRQ delivery, timer preemption, and fault recovery.**
-If boot misbehaves, start with `make run-nox`, then `stage2.S`, `cpu.c`, `input.c`.
