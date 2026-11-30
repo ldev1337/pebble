@@ -1,67 +1,87 @@
 #include "kernel.h"
-/* Preemptive round-robin scheduler.
- *  - A task = thread (own stack). A proc = address-space-sharing group of threads + fd table + cwd.
- *  - Kernel code always runs with IF=0 (no kernel reentrancy => no locks). Program code runs with IF=1
- *    and is preempted by the 100 Hz timer; kernel tasks (shells, builtins) are cooperative and block on events.
- *  - CPU accounting is by TSC at each switch, so it stays exact even if a tick is delayed.            */
+/* Preemptive RR scheduler (IF=0 in kernel, IF=1 in user; TSC cycle accounting). */
 struct task tasks[NTASK];
 struct proc procs[NPROC];
 struct task *cur;
 static struct task *idle;
 u64 tsc_khz = 2000000, boot_tsc, ctx_switches, sys_calls;
-static int next_pid = 1;
-static u64 slice_start;
+static int next_pid = 1, hi_task, hi_proc, nsleep, need_reap, rq_h, rq_t, rq_next[NTASK];
+static u64 slice_start, next_wake;
 #define CANARY 0xC0FFEE5AFEC0DEULL
 extern void ctx_switch(u64 *old, u64 nrsp);
 static int do_kill(struct proc *p, int code);
 
+static inline void rq_push(int tid){
+    if (!tid || rq_next[tid] >= 0) return;
+    rq_next[tid] = 0;
+    rq_h ? (rq_next[rq_t] = tid) : (rq_h = tid);
+    rq_t = tid;
+}
+
 u64 uptime_ms(void){ return (rdtsc() - boot_tsc) / tsc_khz; }
 
 void sched_init(void){
-    memset(tasks, 0, sizeof tasks); memset(procs, 0, sizeof procs);
-    boot_tsc = rdtsc();
-    idle = &tasks[0]; idle->state = T_RUN; strlcpy(idle->name, "idle", 16); idle->proc = &procs[0];
-    procs[0].state = P_RUN; procs[0].nthreads = 1; strlcpy(procs[0].name, "kernel", 24);
-    strlcpy(procs[0].cwd, "/", 128); procs[0].start_tsc = boot_tsc;
-    cur = idle; slice_start = boot_tsc;
+    memset(tasks, 0, sizeof tasks); memset(procs, 0, sizeof procs); memset(rq_next, -1, sizeof rq_next);
+    hi_task = hi_proc = nsleep = need_reap = rq_h = rq_t = 0; next_wake = ~0ULL;
+    boot_tsc = slice_start = rdtsc();
+    cur = idle = &tasks[0]; idle->state = T_RUN; idle->proc = &procs[0]; strlcpy(idle->name, "idle", 16);
+    procs[0].state = P_RUN; procs[0].nthreads = 1; procs[0].start_tsc = boot_tsc;
+    strlcpy(procs[0].name, "kernel", 24); strlcpy(procs[0].cwd, "/", 128);
 }
-void sched_idle_cycles(u64 *i, u64 *t){ *i = idle->cycles; *t = rdtsc() - boot_tsc; }
+void sched_idle_cycles(u64 *i, u64 *t){
+    u64 now = rdtsc();
+    *i = idle->cycles + (cur == idle ? now - slice_start : 0);
+    *t = now - boot_tsc;
+}
 int sched_load(void){
     static u64 pi, pt; u64 i, t; sched_idle_cycles(&i, &t);
     u64 di = i - pi, dt = t - pt; pi = i; pt = t;
-    if (!dt) return 0;
-    if (cur == idle) { /* idle's current slice not yet accounted */ }
-    int busy = (int)(100 - di * 100 / dt); return busy < 0 ? 0 : busy > 100 ? 100 : busy;
+    int busy = dt ? (int)(100 - di * 100 / dt) : 0;
+    return busy < 0 ? 0 : busy > 100 ? 100 : busy;
 }
 
-static void task_free(struct task *t){ if (t->stack) kfree(t->stack); memset(t, 0, sizeof *t); }
+static void task_clear(struct task *t){
+    if (t->stack) kfree(t->stack);
+    memset(t, 0, sizeof *t);
+    while (hi_task > 0 && tasks[hi_task].state == T_FREE) hi_task--;
+}
 static void reap(void){
-    for (int i = 1; i < NTASK; i++) {
+    if (!need_reap) return;
+    need_reap = 0;
+    for (int i = 1; i <= hi_task; i++) {
         struct task *t = &tasks[i];
-        if (t->state != T_ZOMBIE || t == cur) continue;
+        if (t->state != T_ZOMBIE) continue;
+        if (t == cur) { need_reap = 1; continue; }
         if (t->stack) { kfree(t->stack); t->stack = 0; }
-        if (t->proc->state == P_FREE) memset(t, 0, sizeof *t);       /* its process was already reaped */
+        if (t->proc->state == P_FREE) task_clear(t);
     }
 }
 
 void schedule(void){
     u64 now = rdtsc(); struct task *old = cur;
     old->cycles += now - slice_start; slice_start = now;
-    for (int i = 1; i < NTASK; i++) {
-        struct task *t = &tasks[i];
-        if (t->state == T_SLEEP && now >= t->wake_tsc) t->state = T_RUN;
+    if (nsleep && now >= next_wake) {
+        nsleep = 0; next_wake = ~0ULL;
+        for (int i = 1; i <= hi_task; i++) {
+            struct task *t = &tasks[i];
+            if (t->state != T_SLEEP) continue;
+            if (now >= t->wake_tsc) { t->state = T_RUN; rq_push(i); }
+            else if (++nsleep && t->wake_tsc < next_wake) next_wake = t->wake_tsc;
+        }
     }
     if (old->stack && *(u64 *)old->stack != CANARY && old->state != T_ZOMBIE) {
         klog("stack overflow in %s (tid %d): killing\n", old->name, old->tid);
         if (old->proc->pid > 0) do_kill(old->proc, 139);
     }
     struct task *nx = 0;
-    for (int i = 1; i <= NTASK; i++) {
-        struct task *t = &tasks[(old->tid + i) % NTASK];
-        if (t != idle && t->state == T_RUN) { nx = t; break; }
+    while (rq_h) {
+        int tid = rq_h; rq_h = rq_next[tid]; rq_next[tid] = -1;
+        if (!rq_h) rq_t = 0;
+        if (tasks[tid].state == T_RUN) { nx = &tasks[tid]; break; }
     }
-    if (!nx) nx = idle;
+    if (!nx) nx = (old != idle && old->state == T_RUN) ? old : idle;
     if (nx == old) return;
+    if (old != idle && old->state == T_RUN) rq_push(old->tid);
     cur = nx; ctx_switches++;
     ctx_switch(&old->rsp, nx->rsp);
     reap();
@@ -69,88 +89,73 @@ void schedule(void){
 
 void block_on(const void *chan){ cur->chan = chan; cur->state = T_BLOCK; schedule(); }
 void wake(const void *chan){
-    for (int i = 1; i < NTASK; i++)
-        if (tasks[i].state == T_BLOCK && tasks[i].chan == chan) tasks[i].state = T_RUN;
+    for (int i = 1; i <= hi_task; i++)
+        if (tasks[i].state == T_BLOCK && tasks[i].chan == chan) { tasks[i].state = T_RUN; rq_push(i); }
 }
 void sleep_ms(u64 ms){
     if (!ms) { schedule(); return; }
-    cur->wake_tsc = rdtsc() + ms * tsc_khz; cur->state = T_SLEEP; schedule();
+    u64 w = rdtsc() + ms * tsc_khz;
+    cur->wake_tsc = w; cur->state = T_SLEEP;
+    if (!nsleep++ || w < next_wake) next_wake = w;
+    schedule();
 }
 
-/* ---------- tasks ---------- */
-static void task_boot(void){
-    reap();
-    struct task *t = cur;
-    if (t->user) sti();
-    t->fn(t->arg);
-    cli(); task_exit(0);
-}
+static void task_boot(void){ reap(); if (cur->user) sti(); cur->fn(cur->arg); cli(); task_exit(0); }
 static struct task *task_new(struct proc *p, void (*fn)(void *), void *arg, int user, const char *name){
-    struct task *t = 0;
-    for (int i = 1; i < NTASK; i++) if (tasks[i].state == T_FREE) { t = &tasks[i]; break; }
-    if (!t) return 0;
+    int tid = 0;
+    for (int i = 1; i < NTASK; i++) if (tasks[i].state == T_FREE) { tid = i; break; }
+    if (!tid) return 0;
     size_t sz = user ? STACK_USER : STACK_KERN;
     u8 *stk = kmalloc(sz); if (!stk) return 0;
-    memset(t, 0, sizeof *t);
-    t->tid = (int)(t - tasks); t->user = user; t->stack = stk; t->stack_sz = sz; t->fn = fn; t->arg = arg;
+    struct task *t = &tasks[tid]; memset(t, 0, sizeof *t);
+    t->tid = tid; t->user = user; t->stack = stk; t->stack_sz = sz; t->fn = fn; t->arg = arg;
     t->proc = p; strlcpy(t->name, name, 16);
     *(u64 *)stk = CANARY;
     u64 *sp = (u64 *)(((uintptr_t)stk + sz) & ~15UL) - 8;
-    for (int i = 0; i < 8; i++) sp[i] = 0;
-    sp[6] = (u64)(uintptr_t)task_boot;
+    memset(sp, 0, 64); sp[6] = (u64)(uintptr_t)task_boot;
     t->rsp = (u64)(uintptr_t)sp;
-    p->nthreads++;
-    t->state = T_RUN;
+    if (tid > hi_task) hi_task = tid;
+    p->nthreads++; t->state = T_RUN; rq_push(tid);
     return t;
 }
 
 static void proc_free(struct proc *p){
-    for (int i = 1; i < NTASK; i++) if (tasks[i].proc == p && tasks[i].state != T_FREE && &tasks[i] != cur) task_free(&tasks[i]);
-    memset(p, 0, sizeof *p);
+    for (int i = 1; i <= hi_task; i++)
+        if (tasks[i].proc == p && tasks[i].state != T_FREE && &tasks[i] != cur) task_clear(&tasks[i]);
+    memset(p, 0, sizeof *p); need_reap++;
+    while (hi_proc > 0 && procs[hi_proc].state == P_FREE) hi_proc--;
 }
 static void proc_finish(struct proc *p, int code){
     for (int i = 0; i < NFD; i++) if (p->fd[i]) { fo_put(p->fd[i]); p->fd[i] = 0; }
-    if (p->argblk) { kfree(p->argblk); p->argblk = 0; }
-    if (p->image) { kfree(p->image); p->image = 0; }
-    p->state = P_ZOMBIE; p->status = code;
-    for(int i=1;i<NPROC;i++){
-      struct proc *c=&procs[i];
-      if(c->state!=P_FREE&&c->ppid==p->pid){
-        c->ppid=0;
-        if(c->state==P_ZOMBIE) proc_free(c);
-      }
-    }  /* orphans */
+    if (p->argblk) kfree(p->argblk);
+    if (p->image) kfree(p->image);
+    p->argblk = p->image = 0; p->state = P_ZOMBIE; p->status = code;
+    for (int i = 1; i <= hi_proc; i++)
+        if (procs[i].state != P_FREE && procs[i].ppid == p->pid) { procs[i].ppid = 0; if (procs[i].state == P_ZOMBIE) proc_free(&procs[i]); }
     wake(p);
-    if (p->ppid == 0) proc_free(p);                       /* nobody will wait for it */
+    if (!p->ppid) proc_free(p);
 }
 static void task_retire(struct task *t, int code){
-    t->state = T_ZOMBIE; t->exit_code = code; wake(t);
-    struct proc *p = t->proc;
-    if (--p->nthreads == 0) proc_finish(p, code);
+    if (t->state == T_SLEEP && nsleep > 0) nsleep--;
+    t->state = T_ZOMBIE; t->exit_code = code; need_reap++; wake(t);
+    if (--t->proc->nthreads == 0) proc_finish(t->proc, code);
 }
 void task_exit(int code){ task_retire(cur, code); schedule(); for (;;) ; }
-void proc_exit(int code){
-    struct proc *p = cur->proc;
-    for (int i = 1; i < NTASK; i++) {
-        struct task *t = &tasks[i];
-        if (t->proc == p && t != cur && t->state != T_ZOMBIE && t->state != T_FREE) task_retire(t, code);
-    }
-    task_exit(code);
-}
+void proc_exit(int code){ do_kill(cur->proc, code); schedule(); for (;;) ; }
+
 struct proc *proc_by_pid(int pid){
-    for (int i = 0; i < NPROC; i++) if (procs[i].state != P_FREE && procs[i].pid == pid) return &procs[i];
+    for (int i = 0; i <= hi_proc; i++) if (procs[i].state != P_FREE && procs[i].pid == pid) return &procs[i];
     return 0;
 }
-static int do_kill(struct proc *p, int code){      /* returns 1 if the caller's own task was retired */
-    struct task *self = 0;
-    for (int i = 1; i < NTASK; i++) {
+static int do_kill(struct proc *p, int code){
+    int self = 0;
+    for (int i = 1; i <= hi_task; i++) {
         struct task *t = &tasks[i];
         if (t->proc != p || t->state == T_ZOMBIE || t->state == T_FREE) continue;
-        if (t == cur) { self = t; continue; }
-        task_retire(t, code);
+        if (t == cur) self = 1; else task_retire(t, code);
     }
-    if (self) task_retire(self, code);
-    return self != 0;
+    if (self) task_retire(cur, code);
+    return self;
 }
 int proc_kill_pid(int pid, int code){
     struct proc *p = proc_by_pid(pid);
@@ -160,19 +165,18 @@ int proc_kill_pid(int pid, int code){
 }
 int proc_kill_pgid(int pgid, int code){
     int n = 0, self = 0;
-    for (int i = 1; i < NPROC; i++)
+    for (int i = 1; i <= hi_proc; i++)
         if (procs[i].state == P_RUN && procs[i].pgid == pgid && procs[i].pid > 0) { self |= do_kill(&procs[i], code); n++; }
-    if (self) schedule();                                    /* we interrupted a victim: never returns to it */
+    if (self) schedule();
     return n;
 }
 
-/* ---------- processes ---------- */
 void api_proc_main(void *arg);
-static void kproc_main(void *arg){ struct proc *p = arg; int rc = p->kfn(p->argc, p->argv); proc_exit(rc); }
+static void kproc_main(void *arg){ struct proc *p = arg; proc_exit(p->kfn(p->argc, p->argv)); }
 
 int proc_spawn(const struct spawn *sp){
-    struct proc *par = cur->proc, *p = 0;
-    for (int i = 1; i < NPROC; i++) if (procs[i].state == P_FREE) { p = &procs[i]; break; }
+    struct proc *par = cur->proc, *p = 0; int idx = 0;
+    for (int i = 1; i < NPROC; i++) if (procs[i].state == P_FREE) { p = &procs[i]; idx = i; break; }
     if (!p) return E_NOSPC;
     u8 *img = 0; size_t isz = 0; u64 entry = 0;
     if (sp->path) { int r = elf_load(sp->path, &img, &isz, &entry); if (r) return r; }
@@ -183,15 +187,15 @@ int proc_spawn(const struct spawn *sp){
     p->start_tsc = rdtsc(); p->argc = sp->argc;
     size_t need = (size_t)(sp->argc + 1) * sizeof(char *);
     for (int i = 0; i < sp->argc; i++) need += strlen(sp->argv[i]) + 1;
-    p->argblk = kmalloc(need);
-    if (!p->argblk) { if (img) kfree(img); memset(p, 0, sizeof *p); return E_NOMEM; }
+    if (!(p->argblk = kmalloc(need))) { if (img) kfree(img); memset(p, 0, sizeof *p); return E_NOMEM; }
     p->argv = p->argblk; char *s = (char *)(p->argv + sp->argc + 1);
     for (int i = 0; i < sp->argc; i++) { p->argv[i] = s; size_t l = strlen(sp->argv[i]) + 1; memcpy(s, sp->argv[i], l); s += l; }
     p->argv[sp->argc] = 0;
     for (int i = 0; i < 3; i++) { struct fobj *f = sp->io[i] ? sp->io[i] : par->fd[i]; if (f) p->fd[i] = fo_ref(f); }
-    p->state = P_RUN;
-    struct task *t = task_new(p, sp->path ? api_proc_main : kproc_main, p, sp->path != 0, sp->name);
-    if (!t) { p->ppid = 0; p->nthreads = 0; proc_finish(p, 1); return E_NOSPC; }
+    p->state = P_RUN; if (idx > hi_proc) hi_proc = idx;
+    if (!task_new(p, sp->path ? api_proc_main : kproc_main, p, sp->path != 0, sp->name)) {
+        p->ppid = 0; p->nthreads = 0; proc_finish(p, 1); return E_NOSPC;
+    }
     return p->pid;
 }
 int proc_wait(int pid, int *status, int nohang){
@@ -202,7 +206,6 @@ int proc_wait(int pid, int *status, int nohang){
     int r = p->pid; proc_free(p); return r;
 }
 
-/* ---------- threads / sync ---------- */
 int thread_create(void (*fn)(void *), void *arg){
     struct task *t = task_new(cur->proc, fn, arg, cur->user, cur->proc->name);
     return t ? t->tid : E_NOSPC;
@@ -212,14 +215,8 @@ int thread_join(int tid){
     struct task *t = &tasks[tid];
     if (t->proc != cur->proc || t == cur) return E_SRCH;
     while (t->state != T_ZOMBIE) { if (t->state == T_FREE) return E_SRCH; block_on(t); }
-    int rc = t->exit_code; if (t->stack) { kfree(t->stack); t->stack = 0; }
-    t->state = T_FREE; return rc;
+    int rc = t->exit_code; task_clear(t); return rc;
 }
-void thread_exit(void){
-    int n = 0; for (int i = 1; i < NTASK; i++) if (tasks[i].proc == cur->proc && tasks[i].state != T_ZOMBIE && tasks[i].state != T_FREE) n++;
-    if (n <= 1) proc_exit(0);
-    task_exit(0);
-}
-void sem_wait(volatile int *s){ for (;;) { if (*s > 0) { (*s)--; return; } block_on((const void *)s); } }
+void thread_exit(void){ task_exit(0); }
+void sem_wait(volatile int *s){ while (*s <= 0) block_on((const void *)s); (*s)--; }
 void sem_post(volatile int *s){ (*s)++; wake((const void *)s); }
-
