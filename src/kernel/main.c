@@ -25,5 +25,5 @@ void kmain(void){
     for (int t = 0; t < 3; t++) spawn_shell(t);
     term_layout(1);
     sti();
-    for (;;) __asm__ volatile("hlt");                    /* idle task: runs whenever nothing else can */
+    for (;;) arch_idle();                                 /* idle task: runs whenever nothing else can */
 }

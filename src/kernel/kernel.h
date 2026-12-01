@@ -86,6 +86,11 @@ void  heap_stats(size_t *used, size_t *freeb, size_t *blocks);
 /* cpu.c / input.c (hardware) */
 struct regs { u64 r15,r14,r13,r12,r11,r10,r9,r8,rdi,rsi,rbp,rbx,rdx,rcx,rax,vec,err,rip,cs,rflags,rsp,ss; };
 void arch_init(void);
+void arch_idle(void);
+void arch_halt(void);
+void arch_reboot(void);
+void arch_context_init(uintptr_t *saved_sp, uintptr_t stack_top, void (*entry)(void));
+void arch_context_switch(uintptr_t *old_sp, uintptr_t new_sp);
 void tsc_calibrate(void);
 void timer_irq(struct regs *r);
 void input_hw_init(void);
@@ -186,7 +191,7 @@ enum { P_FREE, P_RUN, P_ZOMBIE };
 struct proc;
 struct task {
     int tid, state, user, exit_code;
-    u64 rsp; u8 *stack; size_t stack_sz;
+    uintptr_t rsp; u8 *stack; size_t stack_sz;
     u64 wake_tsc; const void *chan;
     u64 cycles;
     void (*fn)(void *); void *arg;

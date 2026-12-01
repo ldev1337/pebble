@@ -27,6 +27,8 @@ static FILE *img;
 int ata_init(void){ return 0; }
 int ata_read(u32 lba, u32 n, void *b){ fseek(img, (long)lba * 512, SEEK_SET); return fread(b, 512, n, img) == n ? 0 : -1; }
 int ata_write(u32 lba, u32 n, const void *b){ fseek(img, (long)lba * 512, SEEK_SET); int r = fwrite(b, 512, n, img) == n ? 0 : -1; fflush(img); return r; }
+void arch_halt(void){}
+void arch_reboot(void){}
 void panic(const char *m, struct regs *r){ (void)r; fprintf(stderr, "PANIC: %s\n", m); exit(99); }
 static int muted;
 void serial_write(const char *b, size_t n){          /* strip ANSI CSI for readable logs */

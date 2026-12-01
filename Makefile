@@ -16,17 +16,18 @@ KCFLAGS := $(CFLAGS) -Isrc/kernel
 PCFLAGS := $(CFLAGS) -fPIE -fno-plt -fvisibility=hidden -Wno-unused-function
 LDWARN  := $(shell $(LD) --help 2>/dev/null | grep -q no-warn-rwx-segments && echo --no-warn-rwx-segments)
 
-KSRC    := $(wildcard src/kernel/*.c)
-KOBJ    := $(patsubst src/kernel/%.c,$(B)/k/%.o,$(KSRC)) $(B)/k/entry.o $(B)/k/ctx.o
+KSRC    := $(wildcard src/kernel/*.c src/arch/x86_64/*.c src/drivers/*/*.c)
+KASM    := $(wildcard src/arch/x86_64/*.S)
+KOBJ    := $(patsubst src/%.c,$(B)/k/%.o,$(KSRC)) $(patsubst src/%.S,$(B)/k/%.o,$(KASM))
 PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
            peek poke crash tdemo spin bench edit tetris life
 PBIN    := $(addprefix $(B)/prog/,$(PROGS))
 
 all: $(B)/pebble.img
 
-$(B)/k/%.o: src/kernel/%.c $(wildcard src/kernel/*.h include/*.h) | $(B)/k
+$(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/arch/x86_64 $(B)/k/drivers/block $(B)/k/drivers/input
 	$(CC) $(KCFLAGS) -c $< -o $@
-$(B)/k/%.o: src/kernel/%.S | $(B)/k
+$(B)/k/%.o: src/%.S | $(B)/k $(B)/k/arch/x86_64
 	$(CC) $(KCFLAGS) -c $< -o $@
 $(B)/kernel.elf: $(KOBJ) linker/kernel.ld
 	$(LD) -m elf_x86_64 -nostdlib -static -z noexecstack $(LDWARN) -T linker/kernel.ld -o $@ $(KOBJ)
@@ -35,12 +36,12 @@ $(B)/kernel.bin: $(B)/kernel.elf
 
 # Boot stages: link to ELF, then extract ONLY .text (newer binutils add .note.gnu.property, which
 # `ld --oformat binary` would drag into the image and break the exact 512 / 8192 byte sizes).
-$(B)/boot/stage1.bin: src/boot/stage1.S | $(B)/boot
+$(B)/boot/stage1.bin: src/boot/x86_64/bios/stage1.S | $(B)/boot
 	$(AS) --64 -o $(B)/boot/stage1.o $<
 	$(LD) -m elf_x86_64 -Ttext=0x7C00 -o $(B)/boot/stage1.elf $(B)/boot/stage1.o
 	$(OBJCOPY) -O binary -j .text $(B)/boot/stage1.elf $@
 	@test `wc -c < $@` -eq 512 || { echo "stage1 must be 512 bytes, got `wc -c < $@`"; exit 1; }
-$(B)/boot/stage2.bin: src/boot/stage2.S | $(B)/boot
+$(B)/boot/stage2.bin: src/boot/x86_64/bios/stage2.S | $(B)/boot
 	$(AS) --64 -o $(B)/boot/stage2.o $<
 	$(LD) -m elf_x86_64 -Ttext=0x7E00 -o $(B)/boot/stage2.elf $(B)/boot/stage2.o
 	$(OBJCOPY) -O binary -j .text $(B)/boot/stage2.elf $@
@@ -62,7 +63,7 @@ $(B)/root: $(PBIN) $(shell find rootfs -type f)
 $(B)/pebble.img: $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/mkimage $(B)/root
 	$(B)/mkimage $@ $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/root
 
-$(B) $(B)/k $(B)/boot $(B)/prog:
+$(B) $(B)/k $(B)/k/kernel $(B)/k/arch/x86_64 $(B)/k/drivers/block $(B)/k/drivers/input $(B)/boot $(B)/prog:
 	mkdir -p $@
 
 run: $(B)/pebble.img
@@ -74,8 +75,8 @@ clean:
 .PHONY: all run run-nox clean
 
 # Host-side tests: the real scheduler/pipes/ELF loader/SlabFS/shell run in a process (no QEMU needed)
-$(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h) src/kernel/ctx.S | $(B)
-	$(HOSTCC) -std=gnu11 -O1 -g -w -no-pie -fno-pic -mno-red-zone -fno-builtin -DHOSTTEST -include tests/rename.h -Iinclude -Isrc/kernel -o $@ tests/host_test.c src/kernel/ctx.S
+$(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h src/arch/x86_64/* src/drivers/*/*)
+	$(HOSTCC) -std=gnu11 -O1 -g -w -no-pie -fno-pic -mno-red-zone -fno-builtin -DHOSTTEST -include tests/rename.h -Iinclude -Isrc/kernel -o $@ tests/host_test.c src/arch/x86_64/ctx.S
 test: $(B)/pebble.img $(B)/host_test
 	@cp $(B)/pebble.img $(B)/test.img
 	@timeout 120 $(B)/host_test $(B)/test.img < tests/commands.txt  > $(B)/t1.log 2>&1; echo "run1 exit=$$?"

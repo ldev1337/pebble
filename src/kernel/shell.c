@@ -375,8 +375,8 @@ static int b_disk(int c, char **v){
     (void)c; (void)v; kprintf("ata0: %s  %u sectors (%u MiB)\n", ata_model, ata_sectors, ata_sectors >> 11); slabfs_info(); return 0;
 }
 static int b_ver(int c, char **v){ (void)c; (void)v; kputs("Pebble 0.2  x86_64, preemptive single core\n"); return 0; }
-static int b_reboot(int c, char **v){ (void)c; (void)v; outb(0x64, 0xFE); for (;;) __asm__ volatile("hlt"); return 0; }
-static int b_halt(int c, char **v){ (void)c; (void)v; kputs("halted.\n"); cli(); for (;;) __asm__ volatile("hlt"); return 0; }
+static int b_reboot(int c, char **v){ (void)c; (void)v; arch_reboot(); return 0; }
+static int b_halt(int c, char **v){ (void)c; (void)v; kputs("halted.\n"); arch_halt(); return 0; }
 static int b_true(int c, char **v){ (void)c; (void)v; return 0; }
 static int b_false(int c, char **v){ (void)c; (void)v; return 1; }
 static int b_history(int c, char **v){

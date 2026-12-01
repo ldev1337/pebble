@@ -8,7 +8,6 @@ u64 tsc_khz = 2000000, boot_tsc, ctx_switches, sys_calls;
 static int next_pid = 1, hi_task, hi_proc, nsleep, need_reap, rq_h, rq_t, rq_next[NTASK];
 static u64 slice_start, next_wake;
 #define CANARY 0xC0FFEE5AFEC0DEULL
-extern void ctx_switch(u64 *old, u64 nrsp);
 static int do_kill(struct proc *p, int code);
 
 static inline void rq_push(int tid){
@@ -83,7 +82,7 @@ void schedule(void){
     if (nx == old) return;
     if (old != idle && old->state == T_RUN) rq_push(old->tid);
     cur = nx; ctx_switches++;
-    ctx_switch(&old->rsp, nx->rsp);
+    arch_context_switch(&old->rsp, nx->rsp);
     reap();
 }
 
@@ -111,9 +110,7 @@ static struct task *task_new(struct proc *p, void (*fn)(void *), void *arg, int 
     t->tid = tid; t->user = user; t->stack = stk; t->stack_sz = sz; t->fn = fn; t->arg = arg;
     t->proc = p; strlcpy(t->name, name, 16);
     *(u64 *)stk = CANARY;
-    u64 *sp = (u64 *)(((uintptr_t)stk + sz) & ~15UL) - 8;
-    memset(sp, 0, 64); sp[6] = (u64)(uintptr_t)task_boot;
-    t->rsp = (u64)(uintptr_t)sp;
+    arch_context_init(&t->rsp, (uintptr_t)stk + sz, task_boot);
     if (tid > hi_task) hi_task = tid;
     p->nthreads++; t->state = T_RUN; rq_push(tid);
     return t;

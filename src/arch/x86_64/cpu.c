@@ -34,6 +34,9 @@ void arch_init(void){
     /* PIT ch0: 100 Hz rate generator */
     outb(0x43, 0x34); outb(0x40, 11932 & 0xFF); outb(0x40, 11932 >> 8);
 }
+void arch_idle(void){ __asm__ volatile("hlt"); }
+void arch_halt(void){ cli(); for (;;) __asm__ volatile("hlt"); }
+void arch_reboot(void){ outb(0x64, 0xFE); for (;;) __asm__ volatile("hlt"); }
 
 /* calibrate the TSC against PIT channel 2 (20 ms one-shot) */
 extern u64 tsc_khz;
