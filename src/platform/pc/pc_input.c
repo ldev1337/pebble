@@ -1,8 +1,9 @@
 #include "kernel.h"
+#include "../../arch/x86_64/io.h"
 /* PS/2 keyboard (scancode set 1) and COM1, both IRQ-driven, feeding input_key(). */
 static int uart;
 
-void input_hw_init(void){
+void input_init(void){
     outb(0x3FF, 0xAE); uart = inb(0x3FF) == 0xAE;
     if (uart) { outb(0x3F9, 0); outb(0x3FB, 0x80); outb(0x3F8, 1); outb(0x3F9, 0); outb(0x3FB, 3);
                 outb(0x3FA, 0xC7); outb(0x3FC, 0x0B); outb(0x3F9, 1); }
@@ -17,7 +18,7 @@ void input_hw_init(void){
     outb(0x60, cmd);
     while (inb(0x64) & 1) inb(0x60);
 }
-void serial_write(const char *b, size_t n){
+void console_write(const char *b, size_t n){
     if (!uart) return;
     for (size_t i = 0; i < n; i++) {
         if (b[i] == '\n') { int t = 20000; while (!(inb(0x3FD) & 0x20) && --t) ; outb(0x3F8, '\r'); }

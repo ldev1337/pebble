@@ -10,20 +10,19 @@ static void spawn_shell(int t){
 }
 void kmain(void){
     arch_init();
-    heap_init((void *)HEAP_BASE, HEAP_SIZE);
+    arch_heap_init();
     sched_init();
-    tsc_calibrate();
     term_init();
     io_init();
-    klog("Pebble 0.2 x86_64  tsc %lu MHz\n", (unsigned long)(tsc_khz / 1000));
-    if (ata_init()) { klog("ata: no primary-master disk found\n"); panic("no disk", 0); }
-    klog("ata0: %s, %u sectors\n", ata_model, ata_sectors);
+    klog("Pebble 0.2\n");
+    if (block_init()) { klog("storage: no device found\n"); panic("no disk"); }
+    klog("storage: %s, %u sectors\n", block_model, block_sectors);
     int r = vfs_init();
-    if (r) { klog("vfs: SlabFS mount failed (%s)\n", kstrerror(r)); panic("mount failed", 0); }
+    if (r) { klog("vfs: SlabFS mount failed (%s)\n", kstrerror(r)); panic("mount failed"); }
     klog("vfs: / slabfs(rw)  /tmp ramfs  /proc procfs\n");
-    input_hw_init();
+    input_init();
     for (int t = 0; t < 3; t++) spawn_shell(t);
     term_layout(1);
-    sti();
+    interrupts_enable();
     for (;;) arch_idle();                                 /* idle task: runs whenever nothing else can */
 }

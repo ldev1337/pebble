@@ -34,8 +34,8 @@ static int  w_getkey(void){ ENTER; int k = term_pop(cur->proc->term, 1); LEAVE; 
 static int  w_pollkey(void){ ENTER; int k = term_pop(cur->proc->term, 0); LEAVE; return k; }
 static void w_tty_size(int *w, int *h){ ENTER; term_size(cur->proc->term, w, h); LEAVE; }
 static uint64_t w_ms(void){ return uptime_ms(); }
-static uint64_t w_tsc(void){ return rdtsc(); }
-static uint64_t w_khz(void){ return tsc_khz; }
+static uint64_t w_clock_ticks(void){ return clock_counter(); }
+static uint64_t w_clock_khz(void){ return clock_khz; }
 static void w_sleep(unsigned ms){ ENTER; sleep_ms(ms); LEAVE; }
 static void w_yield(void){ ENTER; schedule(); LEAVE; }
 static int  w_getpid(void){ return cur->proc->pid; }
@@ -55,10 +55,10 @@ static int  w_spawn(const char *path, char **argv, int f0, int f1, int f2){
 }
 static int  w_wait(int pid, int *st){ ENTER; int r = proc_wait(pid, st, 0); LEAVE; return r; }
 static int  w_kill(int pid){ ENTER; int r = proc_kill_pid(pid, 137); LEAVE; return r; }
-static void w_exit(int c){ cli(); sys_calls++; proc_exit(c); }
+static void w_exit(int c){ interrupts_disable(); sys_calls++; proc_exit(c); }
 static int  w_tcreate(void (*fn)(void *), void *a){ ENTER; int r = thread_create(fn, a); LEAVE; return r; }
 static int  w_tjoin(int t){ ENTER; int r = thread_join(t); LEAVE; return r; }
-static void w_texit(void){ cli(); thread_exit(); }
+static void w_texit(void){ interrupts_disable(); thread_exit(); }
 static void w_semw(volatile int *s){ ENTER; sem_wait(s); LEAVE; }
 static void w_semp(volatile int *s){ ENTER; sem_post(s); LEAVE; }
 static const char *w_strerr(int e){ return kstrerror(e); }
@@ -66,7 +66,7 @@ static const char *w_strerr(int e){ return kstrerror(e); }
 const struct kapi kapi_table = {
     KAPI_VERSION, w_putc, w_puts, w_printf, w_read, w_write, w_open, w_close, w_dup2, w_pipe,
     w_readdir, w_stat, w_mkdir, w_unlink, w_abspath, w_getenv, w_malloc, w_free, w_realloc,
-    w_getkey, w_pollkey, w_tty_size, w_ms, w_tsc, w_khz, w_sleep, w_yield,
+    w_getkey, w_pollkey, w_tty_size, w_ms, w_clock_ticks, w_clock_khz, w_sleep, w_yield,
     w_getpid, w_gettid, w_spawn, w_wait, w_kill, w_exit, w_tcreate, w_tjoin, w_texit, w_semw, w_semp, w_strerr
 };
 

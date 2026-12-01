@@ -14,7 +14,7 @@ _start:
     jmp 1b
 
 .text
-/* vectors 0..31 = CPU exceptions, 32..47 = IRQs. Frame = struct regs (see kernel.h). */
+/* vectors 0..31 = CPU exceptions, 32..47 = IRQs. Frame layout is in trap.h. */
 .macro ISR n
 isr\n:
  .if (\n == 8) || ((\n >= 10) && (\n <= 14)) || (\n == 17) || (\n == 21) || (\n == 30)

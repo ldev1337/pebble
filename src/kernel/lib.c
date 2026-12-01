@@ -2,7 +2,8 @@
 
 void *memcpy(void *d, const void *s, size_t n){
     void *r = d;
-    __asm__ volatile("rep movsb":"+D"(d),"+S"(s),"+c"(n)::"memory");
+    uint8_t *to = d; const uint8_t *from = s;
+    while (n--) *to++ = *from++;
     return r;
 }
 void *memmove(void *d, const void *s, size_t n){
@@ -14,7 +15,8 @@ void *memmove(void *d, const void *s, size_t n){
 }
 void *memset(void *d, int c, size_t n){
     void *r = d;
-    __asm__ volatile("rep stosb":"+D"(d),"+c"(n):"a"(c):"memory");
+    uint8_t *to = d;
+    while (n--) *to++ = (uint8_t)c;
     return r;
 }
 int memcmp(const void *a, const void *b, size_t n){

@@ -1,10 +1,10 @@
 #include "kernel.h"
-/* Preemptive RR scheduler (IF=0 in kernel, IF=1 in user; TSC cycle accounting). */
+/* Preemptive RR scheduler (kernel critical sections, preemptible users; clock tick accounting). */
 struct task tasks[NTASK];
 struct proc procs[NPROC];
 struct task *cur;
 static struct task *idle;
-u64 tsc_khz = 2000000, boot_tsc, ctx_switches, sys_calls;
+u64 clock_khz = 2000000, boot_ticks, ctx_switches, sys_calls;
 static int next_pid = 1, hi_task, hi_proc, nsleep, need_reap, rq_h, rq_t, rq_next[NTASK];
 static u64 slice_start, next_wake;
 #define CANARY 0xC0FFEE5AFEC0DEULL
@@ -17,20 +17,20 @@ static inline void rq_push(int tid){
     rq_t = tid;
 }
 
-u64 uptime_ms(void){ return (rdtsc() - boot_tsc) / tsc_khz; }
+u64 uptime_ms(void){ return (clock_counter() - boot_ticks) / clock_khz; }
 
 void sched_init(void){
     memset(tasks, 0, sizeof tasks); memset(procs, 0, sizeof procs); memset(rq_next, -1, sizeof rq_next);
     hi_task = hi_proc = nsleep = need_reap = rq_h = rq_t = 0; next_wake = ~0ULL;
-    boot_tsc = slice_start = rdtsc();
+    boot_ticks = slice_start = clock_counter();
     cur = idle = &tasks[0]; idle->state = T_RUN; idle->proc = &procs[0]; strlcpy(idle->name, "idle", 16);
-    procs[0].state = P_RUN; procs[0].nthreads = 1; procs[0].start_tsc = boot_tsc;
+    procs[0].state = P_RUN; procs[0].nthreads = 1; procs[0].start_ticks = boot_ticks;
     strlcpy(procs[0].name, "kernel", 24); strlcpy(procs[0].cwd, "/", 128);
 }
 void sched_idle_cycles(u64 *i, u64 *t){
-    u64 now = rdtsc();
+    u64 now = clock_counter();
     *i = idle->cycles + (cur == idle ? now - slice_start : 0);
-    *t = now - boot_tsc;
+    *t = now - boot_ticks;
 }
 int sched_load(void){
     static u64 pi, pt; u64 i, t; sched_idle_cycles(&i, &t);
@@ -57,15 +57,15 @@ static void reap(void){
 }
 
 void schedule(void){
-    u64 now = rdtsc(); struct task *old = cur;
+    u64 now = clock_counter(); struct task *old = cur;
     old->cycles += now - slice_start; slice_start = now;
     if (nsleep && now >= next_wake) {
         nsleep = 0; next_wake = ~0ULL;
         for (int i = 1; i <= hi_task; i++) {
             struct task *t = &tasks[i];
             if (t->state != T_SLEEP) continue;
-            if (now >= t->wake_tsc) { t->state = T_RUN; rq_push(i); }
-            else if (++nsleep && t->wake_tsc < next_wake) next_wake = t->wake_tsc;
+            if (now >= t->wake_ticks) { t->state = T_RUN; rq_push(i); }
+            else if (++nsleep && t->wake_ticks < next_wake) next_wake = t->wake_ticks;
         }
     }
     if (old->stack && *(u64 *)old->stack != CANARY && old->state != T_ZOMBIE) {
@@ -82,7 +82,7 @@ void schedule(void){
     if (nx == old) return;
     if (old != idle && old->state == T_RUN) rq_push(old->tid);
     cur = nx; ctx_switches++;
-    arch_context_switch(&old->rsp, nx->rsp);
+    arch_context_switch(&old->saved_sp, nx->saved_sp);
     reap();
 }
 
@@ -93,13 +93,13 @@ void wake(const void *chan){
 }
 void sleep_ms(u64 ms){
     if (!ms) { schedule(); return; }
-    u64 w = rdtsc() + ms * tsc_khz;
-    cur->wake_tsc = w; cur->state = T_SLEEP;
+    u64 w = clock_counter() + ms * clock_khz;
+    cur->wake_ticks = w; cur->state = T_SLEEP;
     if (!nsleep++ || w < next_wake) next_wake = w;
     schedule();
 }
 
-static void task_boot(void){ reap(); if (cur->user) sti(); cur->fn(cur->arg); cli(); task_exit(0); }
+static void task_boot(void){ reap(); if (cur->user) interrupts_enable(); cur->fn(cur->arg); interrupts_disable(); task_exit(0); }
 static struct task *task_new(struct proc *p, void (*fn)(void *), void *arg, int user, const char *name){
     int tid = 0;
     for (int i = 1; i < NTASK; i++) if (tasks[i].state == T_FREE) { tid = i; break; }
@@ -110,7 +110,7 @@ static struct task *task_new(struct proc *p, void (*fn)(void *), void *arg, int 
     t->tid = tid; t->user = user; t->stack = stk; t->stack_sz = sz; t->fn = fn; t->arg = arg;
     t->proc = p; strlcpy(t->name, name, 16);
     *(u64 *)stk = CANARY;
-    arch_context_init(&t->rsp, (uintptr_t)stk + sz, task_boot);
+    arch_context_init(&t->saved_sp, (uintptr_t)stk + sz, task_boot);
     if (tid > hi_task) hi_task = tid;
     p->nthreads++; t->state = T_RUN; rq_push(tid);
     return t;
@@ -175,12 +175,12 @@ int proc_spawn(const struct spawn *sp){
     for (int i = 1; i < NPROC; i++) if (procs[i].state == P_FREE) { p = &procs[i]; idx = i; break; }
     if (!p) return E_NOSPC;
     u8 *img = 0; size_t isz = 0; u64 entry = 0;
-    if (sp->path) { int r = elf_load(sp->path, &img, &isz, &entry); if (r) return r; }
+    if (sp->path) { int r = arch_elf_load(sp->path, &img, &isz, &entry); if (r) return r; }
     memset(p, 0, sizeof *p);
     p->pid = next_pid++; p->ppid = par->pid; p->pgid = sp->pgid ? sp->pgid : p->pid;
     p->term = par->term; p->sh = par->sh; p->image = img; p->image_sz = isz; p->entry = entry; p->kfn = sp->kfn;
     strlcpy(p->cwd, par->cwd, sizeof p->cwd); strlcpy(p->name, sp->name, sizeof p->name);
-    p->start_tsc = rdtsc(); p->argc = sp->argc;
+    p->start_ticks = clock_counter(); p->argc = sp->argc;
     size_t need = (size_t)(sp->argc + 1) * sizeof(char *);
     for (int i = 0; i < sp->argc; i++) need += strlen(sp->argv[i]) + 1;
     if (!(p->argblk = kmalloc(need))) { if (img) kfree(img); memset(p, 0, sizeof *p); return E_NOMEM; }

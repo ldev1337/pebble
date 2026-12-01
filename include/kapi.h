@@ -60,8 +60,8 @@ struct kapi {
     void   (*tty_size)(int *w, int *h);
     /* time */
     uint64_t (*ms)(void);                                 /* since boot */
-    uint64_t (*tsc)(void);
-    uint64_t (*tsc_khz)(void);
+    uint64_t (*clock_ticks)(void);
+    uint64_t (*clock_khz)(void);
     void   (*sleep_ms)(unsigned ms);
     void   (*yield)(void);
     /* processes */

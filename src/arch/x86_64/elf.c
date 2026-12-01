@@ -12,7 +12,7 @@ typedef struct { long tag; u64 val; } Elf64_Dyn;
 #define PT_DYNAMIC 2
 #define IMG_MAX (4u << 20)
 
-int elf_load(const char *abs, u8 **image, size_t *sz, u64 *entry){
+int arch_elf_load(const char *abs, u8 **image, size_t *sz, u64 *entry){
     struct vnode vn; int r = vfs_stat(abs, &vn);
     if (r) return r;
     if (vn.type != KT_FILE) return E_NOEXEC;

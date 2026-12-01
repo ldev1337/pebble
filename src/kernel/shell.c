@@ -372,9 +372,9 @@ static int b_split(int argc, char **argv){
 static int b_disk(int c, char **v){
     if (c > 1 && !strcmp(v[1], "compact")) { long r = slabfs_compact(); if (r < 0) { print_err("disk", "compact", (int)r); return 1; } kprintf("reclaimed %lu KiB\n", (unsigned long)r / 2); return 0; }
     if (c > 1 && !strcmp(v[1], "check")) return slabfs_check() != 0;
-    (void)c; (void)v; kprintf("ata0: %s  %u sectors (%u MiB)\n", ata_model, ata_sectors, ata_sectors >> 11); slabfs_info(); return 0;
+    (void)c; (void)v; kprintf("storage: %s  %u sectors (%u MiB)\n", block_model, block_sectors, block_sectors >> 11); slabfs_info(); return 0;
 }
-static int b_ver(int c, char **v){ (void)c; (void)v; kputs("Pebble 0.2  x86_64, preemptive single core\n"); return 0; }
+static int b_ver(int c, char **v){ (void)c; (void)v; kputs("Pebble 0.2  preemptive single core\n"); return 0; }
 static int b_reboot(int c, char **v){ (void)c; (void)v; arch_reboot(); return 0; }
 static int b_halt(int c, char **v){ (void)c; (void)v; kputs("halted.\n"); arch_halt(); return 0; }
 static int b_true(int c, char **v){ (void)c; (void)v; return 0; }
@@ -456,8 +456,8 @@ static int b_source(int argc, char **argv){
 static int b_help(int c, char **v);
 static int b_time(int argc, char **argv){
     if (argc < 2) { kputs("usage: time command...\n"); return 1; }
-    u64 t0 = rdtsc(); int r = run_argv(SH(), argc - 1, argv + 1); u64 dt = rdtsc() - t0;
-    unsigned long us = (unsigned long)(dt * 1000 / tsc_khz);
+    u64 t0 = clock_counter(); int r = run_argv(SH(), argc - 1, argv + 1); u64 dt = clock_counter() - t0;
+    unsigned long us = (unsigned long)(dt * 1000 / clock_khz);
     kprintf("\x1b[90mreal %lu.%03lu ms  (%lu Mcycles)\x1b[0m\n", us / 1000, us % 1000, (unsigned long)(dt >> 20));
     return r;
 }
@@ -485,7 +485,7 @@ static const struct builtin builtins[] = {
     {"test", b_test, 0, "test expr  (-e -f -d -z -n = != -eq -lt ...)"}, {"[", b_test, 0, "[ expr ]"},
     {"read", b_read, 1, "read VAR  (line from stdin)"}, {"time", b_time, 1, "time command..."}, {"type", b_type, 0, "how a name resolves"},
     {"true", b_true, 0, "exit 0"}, {"false", b_false, 0, "exit 1"}, {":", b_true, 0, "no-op"},
-    {"disk", b_disk, 0, "ATA + SlabFS info"}, {"ver", b_ver, 0, "version"}, {"reboot", b_reboot, 0, "reset"}, {"halt", b_halt, 0, "stop CPU"},
+    {"disk", b_disk, 0, "block device + SlabFS info"}, {"ver", b_ver, 0, "version"}, {"reboot", b_reboot, 0, "reset"}, {"halt", b_halt, 0, "stop CPU"},
 };
 #define NB ((int)(sizeof builtins / sizeof builtins[0]))
 static const struct builtin *find_builtin(const char *n){ for (int i = 0; i < NB; i++) if (!strcmp(builtins[i].name, n)) return &builtins[i]; return 0; }
@@ -505,7 +505,7 @@ static int b_help(int c, char **v){
 static void prog_unref(struct prog *pg){ if (pg && --pg->refs == 0) { kfree(pg->ar.p); kfree(pg); } }
 static void job_free(struct job *j){ prog_unref(j->pg); memset(j, 0, sizeof *j); }
 static int loop_tick(struct shell *sh){            /* let IRQs in, give others a turn, notice Ctrl-C */
-    sti(); __asm__ volatile("nop"); cli();
+    irq_window();
     schedule();
     return term_intr_take(sh->term);
 }

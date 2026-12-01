@@ -17,34 +17,24 @@ static int p_readdir(struct mount *m, const char *rel, int idx, struct kdirent *
     if (idx < 0 || idx >= NNAME) return E_NOENT;
     strlcpy(d->name, names[idx], sizeof d->name); d->size = 0; d->type = KT_FILE; return 0;
 }
-static void cpuid(unsigned l, unsigned *a, unsigned *b, unsigned *c, unsigned *d){
-#ifdef HOSTTEST
-    *a = *b = *c = *d = 0; (void)l;
-#else
-    __asm__ volatile("cpuid":"=a"(*a),"=b"(*b),"=c"(*c),"=d"(*d):"a"(l),"c"(0));
-#endif
-}
 static const char stch[] = "?RSBZ";
 
 static char *p_snapshot(const char *rel, size_t *len){
     size_t cap = 8192; char *b = kmalloc(cap); if (!b) return 0;
     size_t o = 0; const char *nm = rel + 1;
 #define OUT(...) do { if (o < cap) o += ksnprintf(b + o, cap - o, __VA_ARGS__); } while (0)
-    if (!strcmp(nm, "version")) OUT("Pebble 0.2 x86_64 (preemptive, single core)\n");
+    if (!strcmp(nm, "version")) OUT("Pebble 0.2 (preemptive, single core)\n");
     else if (!strcmp(nm, "uptime")) { u64 ms = uptime_ms(); OUT("%lu.%03lu\n", (unsigned long)(ms / 1000), (unsigned long)(ms % 1000)); }
     else if (!strcmp(nm, "cpu")) {
-        unsigned a, bb, c, d; char v[13];
-        cpuid(0, &a, &bb, &c, &d); memcpy(v, &bb, 4); memcpy(v + 4, &d, 4); memcpy(v + 8, &c, 4); v[12] = 0;
-        char br[49]; memset(br, 0, sizeof br);
-        for (unsigned i = 0; i < 3; i++) { cpuid(0x80000002 + i, &a, &bb, &c, &d); memcpy(br + i * 16, &a, 4); memcpy(br + i * 16 + 4, &bb, 4); memcpy(br + i * 16 + 8, &c, 4); memcpy(br + i * 16 + 12, &d, 4); }
+        char v[13], br[49]; arch_cpu_identify(v, br);
         const char *bp = br; while (*bp == ' ') bp++;
-        OUT("vendor %s\nbrand %s\ntsc_khz %lu\nctx_switches %lu\nsyscalls %lu\nirqs %lu\nticks %lu\n",
-            v, bp, (unsigned long)tsc_khz, (unsigned long)ctx_switches, (unsigned long)sys_calls, (unsigned long)irq_count, (unsigned long)tick_count);
+        OUT("vendor %s\nbrand %s\nclock_khz %lu\nctx_switches %lu\nsyscalls %lu\nirqs %lu\nticks %lu\n",
+            v, bp, (unsigned long)clock_khz, (unsigned long)ctx_switches, (unsigned long)sys_calls, (unsigned long)irq_count, (unsigned long)tick_count);
     } else if (!strcmp(nm, "mem")) {
         size_t u, f, bl; heap_stats(&u, &f, &bl);
-        OUT("heap_total %lu\nheap_used %lu\nheap_free %lu\nheap_blocks %lu\nheap_base %lx\n", (unsigned long)(u + f), (unsigned long)u, (unsigned long)f, (unsigned long)bl, HEAP_BASE);
+        OUT("heap_total %lu\nheap_used %lu\nheap_free %lu\nheap_blocks %lu\n", (unsigned long)(u + f), (unsigned long)u, (unsigned long)f, (unsigned long)bl);
     } else if (!strcmp(nm, "tasks")) {
-        OUT("tsc %lu khz %lu\n", (unsigned long)(rdtsc() - boot_tsc), (unsigned long)tsc_khz);
+        OUT("clock_ticks %lu khz %lu\n", (unsigned long)(clock_counter() - boot_ticks), (unsigned long)clock_khz);
         OUT("TID PID S CYCLES NAME\n");
         for (int i = 0; i < NTASK; i++) {
             struct task *t = &tasks[i]; if (t->state == T_FREE) continue;
@@ -56,7 +46,7 @@ static char *p_snapshot(const char *rel, size_t *len){
         for (int i = 0; i < NPROC; i++) {
             struct proc *p = &procs[i]; if (p->state == P_FREE) continue;
             OUT("%d %d %d %d %d %c %lu %s\n", p->pid, p->ppid, p->pgid, p->term, p->nthreads, p->state == P_ZOMBIE ? 'Z' : 'R',
-                (unsigned long)((rdtsc() - p->start_tsc) / tsc_khz), p->name);
+                (unsigned long)((clock_counter() - p->start_ticks) / clock_khz), p->name);
         }
     } else if (!strcmp(nm, "mounts")) { u32 fr, tot; slab_space(&fr, &tot);
         OUT("/ slabfs rw total_kib %u free_kib %u\n/tmp ramfs rw\n/proc procfs ro\n", tot / 2, fr / 2); }

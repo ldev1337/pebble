@@ -1,9 +1,10 @@
 #include "kernel.h"
+#include "../../arch/x86_64/io.h"
 /* ATA PIO, primary bus, master drive, LBA28. Polled, no IRQs. */
 #define IO   0x1F0
 #define CTRL 0x3F6
-char ata_model[41];
-u32  ata_sectors;
+char block_model[41];
+u32  block_sectors;
 static int present;
 
 static int wait(int need_drq){
@@ -16,7 +17,7 @@ static int wait(int need_drq){
     }
     return -1;
 }
-int ata_init(void){
+int block_init(void){
     outb(IO + 6, 0xE0);
     for (int i = 0; i < 4; i++) inb(CTRL);
     if (inb(IO + 7) == 0xFF) return -1;                  /* floating bus */
@@ -25,10 +26,10 @@ int ata_init(void){
     if (inb(IO + 7) == 0) return -1;
     if (wait(1)) return -1;
     u16 id[256]; insw(IO, id, 256);
-    ata_sectors = id[60] | ((u32)id[61] << 16);
-    for (int i = 0; i < 20; i++) { ata_model[i*2] = id[27+i] >> 8; ata_model[i*2+1] = id[27+i] & 0xFF; }
-    ata_model[40] = 0;
-    for (int i = 39; i >= 0 && ata_model[i] == ' '; i--) ata_model[i] = 0;
+    block_sectors = id[60] | ((u32)id[61] << 16);
+    for (int i = 0; i < 20; i++) { block_model[i*2] = id[27+i] >> 8; block_model[i*2+1] = id[27+i] & 0xFF; }
+    block_model[40] = 0;
+    for (int i = 39; i >= 0 && block_model[i] == ' '; i--) block_model[i] = 0;
     present = 1;
     return 0;
 }
@@ -38,7 +39,7 @@ static void setup(u32 lba, u32 n, u8 cmd){
     outb(IO + 3, (u8)lba); outb(IO + 4, (u8)(lba >> 8)); outb(IO + 5, (u8)(lba >> 16));
     outb(IO + 7, cmd);
 }
-int ata_read(u32 lba, u32 count, void *buf){
+int block_read(u32 lba, u32 count, void *buf){
     if (!present) return -1;
     u8 *p = buf;
     while (count) {
@@ -49,7 +50,7 @@ int ata_read(u32 lba, u32 count, void *buf){
     }
     return 0;
 }
-int ata_write(u32 lba, u32 count, const void *buf){
+int block_write(u32 lba, u32 count, const void *buf){
     if (!present) return -1;
     const u8 *p = buf;
     while (count) {

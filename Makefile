@@ -16,7 +16,7 @@ KCFLAGS := $(CFLAGS) -Isrc/kernel
 PCFLAGS := $(CFLAGS) -fPIE -fno-plt -fvisibility=hidden -Wno-unused-function
 LDWARN  := $(shell $(LD) --help 2>/dev/null | grep -q no-warn-rwx-segments && echo --no-warn-rwx-segments)
 
-KSRC    := $(wildcard src/kernel/*.c src/arch/x86_64/*.c src/drivers/*/*.c)
+KSRC    := $(wildcard src/kernel/*.c src/arch/x86_64/*.c src/platform/pc/*.c)
 KASM    := $(wildcard src/arch/x86_64/*.S)
 KOBJ    := $(patsubst src/%.c,$(B)/k/%.o,$(KSRC)) $(patsubst src/%.S,$(B)/k/%.o,$(KASM))
 PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
@@ -25,7 +25,7 @@ PBIN    := $(addprefix $(B)/prog/,$(PROGS))
 
 all: $(B)/pebble.img
 
-$(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/arch/x86_64 $(B)/k/drivers/block $(B)/k/drivers/input
+$(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h src/arch/x86_64/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/arch/x86_64 $(B)/k/platform/pc
 	$(CC) $(KCFLAGS) -c $< -o $@
 $(B)/k/%.o: src/%.S | $(B)/k $(B)/k/arch/x86_64
 	$(CC) $(KCFLAGS) -c $< -o $@
@@ -63,7 +63,7 @@ $(B)/root: $(PBIN) $(shell find rootfs -type f)
 $(B)/pebble.img: $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/mkimage $(B)/root
 	$(B)/mkimage $@ $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/root
 
-$(B) $(B)/k $(B)/k/kernel $(B)/k/arch/x86_64 $(B)/k/drivers/block $(B)/k/drivers/input $(B)/boot $(B)/prog:
+$(B) $(B)/k $(B)/k/kernel $(B)/k/arch/x86_64 $(B)/k/platform/pc $(B)/boot $(B)/prog:
 	mkdir -p $@
 
 run: $(B)/pebble.img
@@ -75,7 +75,7 @@ clean:
 .PHONY: all run run-nox clean
 
 # Host-side tests: the real scheduler/pipes/ELF loader/SlabFS/shell run in a process (no QEMU needed)
-$(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h src/arch/x86_64/* src/drivers/*/*)
+$(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h src/arch/x86_64/* src/platform/pc/*)
 	$(HOSTCC) -std=gnu11 -O1 -g -w -no-pie -fno-pic -mno-red-zone -fno-builtin -DHOSTTEST -include tests/rename.h -Iinclude -Isrc/kernel -o $@ tests/host_test.c src/arch/x86_64/ctx.S
 test: $(B)/pebble.img $(B)/host_test
 	@cp $(B)/pebble.img $(B)/test.img

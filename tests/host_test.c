@@ -17,21 +17,32 @@
 #include "../src/kernel/slabfs.c"
 #include "../src/kernel/ramfs.c"
 #include "../src/kernel/procfs.c"
-#include "../src/kernel/elf.c"
+#include "../src/arch/x86_64/elf.c"
 #include "../src/kernel/api.c"
 #include "../src/kernel/parser.c"
 
 u64 irq_count, tick_count;
-char ata_model[41] = "FILE"; u32 ata_sectors;
+u64 irq_save(void){ return 0; }
+void irq_restore(u64 flags){ (void)flags; }
+void interrupts_enable(void){}
+void interrupts_disable(void){}
+void irq_window(void){}
+u64 clock_counter(void){ return __builtin_ia32_rdtsc(); }
+void arch_cpu_identify(char vendor[13], char brand[49]){ strlcpy(vendor, "host", 13); strlcpy(brand, "host test", 49); }
+u16 hostvga[80 * 25];
+void console_init(void){}
+void console_cell(int index, u16 value){ hostvga[index] = value; }
+void console_cursor(int position){ (void)position; }
+char block_model[41] = "FILE"; u32 block_sectors;
 static FILE *img;
-int ata_init(void){ return 0; }
-int ata_read(u32 lba, u32 n, void *b){ fseek(img, (long)lba * 512, SEEK_SET); return fread(b, 512, n, img) == n ? 0 : -1; }
-int ata_write(u32 lba, u32 n, const void *b){ fseek(img, (long)lba * 512, SEEK_SET); int r = fwrite(b, 512, n, img) == n ? 0 : -1; fflush(img); return r; }
+int block_init(void){ return 0; }
+int block_read(u32 lba, u32 n, void *b){ fseek(img, (long)lba * 512, SEEK_SET); return fread(b, 512, n, img) == n ? 0 : -1; }
+int block_write(u32 lba, u32 n, const void *b){ fseek(img, (long)lba * 512, SEEK_SET); int r = fwrite(b, 512, n, img) == n ? 0 : -1; fflush(img); return r; }
 void arch_halt(void){}
 void arch_reboot(void){}
-void panic(const char *m, struct regs *r){ (void)r; fprintf(stderr, "PANIC: %s\n", m); exit(99); }
+void panic(const char *m){ fprintf(stderr, "PANIC: %s\n", m); exit(99); }
 static int muted;
-void serial_write(const char *b, size_t n){          /* strip ANSI CSI for readable logs */
+void console_write(const char *b, size_t n){          /* strip ANSI CSI for readable logs */
     static int esc; if (muted) return;
     for (size_t i = 0; i < n; i++) {
         char c = b[i];
@@ -92,9 +103,9 @@ int main(int argc, char **argv){
     void *arena = mmap(0, hs, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
     if (arena == MAP_FAILED) { perror("mmap"); return 1; }
     heap_init(arena, hs);
-    struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a); u64 t0 = rdtsc(); nanosleep(&(struct timespec){0, 50000000}, 0);
-    clock_gettime(CLOCK_MONOTONIC, &b); u64 t1 = rdtsc();
-    sched_init(); tsc_khz = (t1 - t0) / (((b.tv_sec - a.tv_sec) * 1000000000L + (b.tv_nsec - a.tv_nsec)) / 1000000L);
+    struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a); u64 t0 = clock_counter(); nanosleep(&(struct timespec){0, 50000000}, 0);
+    clock_gettime(CLOCK_MONOTONIC, &b); u64 t1 = clock_counter();
+    sched_init(); clock_khz = (t1 - t0) / (((b.tv_sec - a.tv_sec) * 1000000000L + (b.tv_nsec - a.tv_nsec)) / 1000000L);
     term_init(); io_init();
     int r = vfs_init(); if (r) { printf("vfs_init failed %d\n", r); return 1; }
     struct spawn sp; memset(&sp, 0, sizeof sp); char *av[] = { "driver", 0 };

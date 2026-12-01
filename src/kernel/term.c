@@ -3,15 +3,9 @@
  *  - Layout 1..3 splits the 80x25 screen horizontally: each pane has a 1-row header, panes stack top->bottom.
  *  - Each terminal keeps its own cell buffer, so hidden terminals keep running.
  *  - ANSI subset: CSI n A B C D, r;c H/f, J, K, m (16 colours + bold + reverse), ?25 h/l.
- *  - Bytes written to the focused terminal are mirrored to COM1 (works with qemu -nographic).
+ *  - Bytes written to the focused terminal are mirrored by the platform console backend.
  *  - Keys: Ctrl-B then 1/2/3 = layout, o = next pane; F1/F2/F3 = focus VT (opens pane if hidden);
  *          Ctrl-C = SIGINT-like kill of the foreground job.                                    */
-#ifdef HOSTTEST
-u16 hostvga[80 * 25];
-#define VGA hostvga
-#else
-#define VGA ((volatile u16 *)0xB8000)
-#endif
 #define COLS 80
 #define ROWS 25
 #define NT 3
@@ -38,15 +32,15 @@ static inline u16 attr_of(struct term *t){
 static void hwcursor(void){
     struct term *t = &T[focus]; int pos = 0x7FF;
     if (t->curvis && t->top >= 0) pos = (t->top + t->row) * COLS + t->col;
-    outb(0x3D4, 14); outb(0x3D5, (u8)(pos >> 8)); outb(0x3D4, 15); outb(0x3D5, (u8)pos);
+    console_cursor(pos);
 }
 static void blit(struct term *t){
     if (t->top < 0) return;
-    for (int i = 0; i < t->rows * COLS; i++) VGA[t->top * COLS + i] = t->cells[i];
+    for (int i = 0; i < t->rows * COLS; i++) console_cell(t->top * COLS + i, t->cells[i]);
 }
 static void cell(struct term *t, int r, int c, u16 v){
     t->cells[r * COLS + c] = v;
-    if (t->top >= 0) VGA[(t->top + r) * COLS + c] = v;
+    if (t->top >= 0) console_cell((t->top + r) * COLS + c, v);
 }
 static void scroll_buf(struct term *t, int n){
     if (n >= t->rows) n = t->rows;
@@ -115,7 +109,7 @@ static void putc_t(struct term *t, u8 c){
 void term_write(int ti, const char *b, size_t n){
     struct term *t = &T[ti];
     for (size_t i = 0; i < n; i++) putc_t(t, (u8)b[i]);
-    if (ti == focus) { serial_write(b, n); hwcursor(); }
+    if (ti == focus) { console_write(b, n); hwcursor(); }
 }
 void term_size(int ti, int *w, int *h){ *w = COLS; *h = T[ti].rows; }
 void term_set_fg(int ti, int pgid){ T[ti].fg_pgid = pgid; }
@@ -124,8 +118,8 @@ void term_set_title(int ti, const char *s){ strlcpy(T[ti].title, s, sizeof T[ti]
 /* ---- headers / layout ---- */
 static void put_row(int row, const char *s, u8 attr){
     int i = 0;
-    for (; s[i] && i < COLS; i++) VGA[row * COLS + i] = (u16)attr << 8 | (u8)s[i];
-    for (; i < COLS; i++) VGA[row * COLS + i] = (u16)attr << 8 | ' ';
+    for (; s[i] && i < COLS; i++) console_cell(row * COLS + i, (u16)attr << 8 | (u8)s[i]);
+    for (; i < COLS; i++) console_cell(row * COLS + i, (u16)attr << 8 | ' ');
 }
 static void draw_hdr(int i){
     char b[96]; struct term *t = &T[i];
@@ -162,9 +156,7 @@ void term_layout(int n){
     for (int i = 0; i < NT; i++) wake(&T[i]);               /* let programs notice new geometry */
 }
 void term_init(void){
-#ifndef HOSTTEST
-    inb(0x3DA); outb(0x3C0, 0x30); u8 m = inb(0x3C1); inb(0x3DA); outb(0x3C0, 0x30); outb(0x3C0, m & ~8);  /* no blink: 16 bg colours */
-#endif
+    console_init();
     for (int i = 0; i < NT; i++) {
         T[i].rows = 24; T[i].fg = 7; T[i].bg = 0; T[i].curvis = 1;
         for (int k = 0; k < 24 * COLS; k++) T[i].cells[k] = 0x0700 | ' ';
@@ -219,10 +211,10 @@ void input_key(int key){
 
 void term_panic(const char *s){
     int row = 0, col = 0;
-    for (int i = 0; i < COLS * ROWS; i++) VGA[i] = 0x4F00 | ' ';
+    for (int i = 0; i < COLS * ROWS; i++) console_cell(i, 0x4F00 | ' ');
     for (; *s && row < ROWS; s++) {
         if (*s == '\n' || col >= COLS) { row++; col = 0; if (*s == '\n') continue; }
-        VGA[row * COLS + col++] = 0x4F00 | (u8)*s;
+        console_cell(row * COLS + col++, 0x4F00 | (u8)*s);
     }
-    serial_write("\nPANIC\n", 7);
+    console_write("\nPANIC\n", 7);
 }

@@ -20,16 +20,16 @@ description: Use this skill BEFORE searching files or running terminal commands 
 - `include/slab.h`: SlabFS on-disk structures shared with image tooling.
 - `linker/kernel.ld`, `linker/prog.ld`: kernel and PIE program linker scripts.
 - `src/boot/x86_64/bios/{stage1,stage2}.S`: x86_64 BIOS boot stages.
-- `src/arch/x86_64/{entry.S,ctx.S,cpu.c}`: x86_64 entry, context switch, CPU/interrupt setup, and architecture hooks.
-- `src/drivers/block/ata_pio.c`, `src/drivers/input/pc_input.c`: current PC storage and input drivers.
+- `src/arch/x86_64/{entry.S,ctx.S,cpu.c,elf.c,io.h,memory.h,trap.h}`: x86_64 entry, context switch, CPU/interrupt setup, ELF64 loader, heap placement, and private CPU interfaces.
+- `src/platform/pc/{ata_pio,pc_input,console}.c`: legacy PC ATA PIO, PS/2/COM1 input, and VGA/COM1 console implementations; reusable driver contracts/logic belong under `src/drivers`.
 - `src/kernel/main.c`: core initialization and shell startup.
 - `src/kernel/kernel.h`: internal types, constants, prototypes, subsystem contracts.
-- `src/kernel/{api,elf,heap,io,lib,main,parser,procfs,ramfs,sched,shell,slabfs,term,vfs}.c`: core API, process/ELF, memory, I/O, shell, filesystems, and terminal subsystems. `parser.h` defines shell AST.
+- `src/kernel/{api,heap,io,lib,main,parser,procfs,ramfs,sched,shell,slabfs,term,vfs}.c`: core API, process, memory, I/O, shell, filesystems, and terminal subsystems. `parser.h` defines shell AST.
 - `src/prog/start.c`, `ulib.h`: freestanding program entry point and user helper/API macros.
 - `src/prog/*.c`: individual command-line programs; Makefile `PROGS` is the build list.
 - `tools/mkimage.c`: constructs bootable disk image.
 - `rootfs/etc/{motd,profile}`, `rootfs/home/{demo.sh,notes.txt}`: initial disk image files.
-- `tests/host_test.c`: host harness compiling real kernel sources with mocked ATA/UART/hardware.
+- `tests/host_test.c`: host harness compiling real kernel sources with mocked block, console, CPU, and hardware services.
 - `tests/commands{,2,3,4}.txt`: sequential shell scenarios (boot, persistence, editor/panes, Tetris).
 - `tests/check.sh`: assertions over logs from full `make test`; `tests/rename.h` remaps symbols for host build.
 - No web UI, HTTP routes/controllers, database models, external package manifests, or separate lint/typecheck config.

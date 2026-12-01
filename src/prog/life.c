@@ -162,7 +162,7 @@ static void step_life(void) {
 int main(int argc, char **argv) {
   int w, h;
   k->tty_size(&w, &h);
-  rng ^= k->tsc();
+  rng ^= k->clock_ticks();
   if (h < 22 || w < 74) {
     printf("life needs at least a 74x22 pane (you have %dx%d). Use Ctrl-B 1 "
            "and run again.\n",

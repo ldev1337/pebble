@@ -25,8 +25,7 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 #define E_BUSY (-16)
 const char *kstrerror(int e);
 
-/* memory map: kernel 0x10000.. | heap 4 MiB..64 MiB (stacks, ELF images, buffers) */
-#define HEAP_BASE   0x400000UL
+/* heap capacity for stacks, process images, and buffers */
 #define HEAP_SIZE   (60UL << 20)
 #define NTASK 48
 #define NPROC 24
@@ -34,30 +33,12 @@ const char *kstrerror(int e);
 #define STACK_USER (64 * 1024)
 #define STACK_KERN (32 * 1024)
 
-#ifdef HOSTTEST
-static inline void outb(u16 p, u8 v){ (void)p; (void)v; }
-static inline u8   inb(u16 p){ (void)p; return 0; }
-static inline void outw(u16 p, u16 v){ (void)p; (void)v; }
-static inline u16  inw(u16 p){ (void)p; return 0; }
-static inline void insw(u16 p, void *b, size_t n){ (void)p; (void)b; (void)n; }
-static inline void outsw(u16 p, const void *b, size_t n){ (void)p; (void)b; (void)n; }
-static inline u64 irq_save(void){ return 0; }
-static inline void irq_restore(u64 f){ (void)f; }
-static inline void sti(void){}
-static inline void cli(void){}
-#else
-static inline void outb(u16 p, u8 v){ __asm__ volatile("outb %0,%1"::"a"(v),"Nd"(p)); }
-static inline u8   inb(u16 p){ u8 v; __asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p)); return v; }
-static inline void outw(u16 p, u16 v){ __asm__ volatile("outw %0,%1"::"a"(v),"Nd"(p)); }
-static inline u16  inw(u16 p){ u16 v; __asm__ volatile("inw %1,%0":"=a"(v):"Nd"(p)); return v; }
-static inline void insw(u16 p, void *b, size_t n){ __asm__ volatile("rep insw":"+D"(b),"+c"(n):"d"(p):"memory"); }
-static inline void outsw(u16 p, const void *b, size_t n){ __asm__ volatile("rep outsw":"+S"(b),"+c"(n):"d"(p)); }
-static inline u64 irq_save(void){ u64 f; __asm__ volatile("pushfq; popq %0; cli":"=r"(f)::"memory"); return f; }
-static inline void irq_restore(u64 f){ if (f & 0x200) __asm__ volatile("sti":::"memory"); }
-static inline void sti(void){ __asm__ volatile("sti":::"memory"); }
-static inline void cli(void){ __asm__ volatile("cli":::"memory"); }
-#endif
-static inline u64 rdtsc(void){ u32 lo, hi; __asm__ volatile("rdtsc":"=a"(lo),"=d"(hi)); return ((u64)hi << 32) | lo; }
+u64 irq_save(void);
+void irq_restore(u64 flags);
+void interrupts_enable(void);
+void interrupts_disable(void);
+void irq_window(void);
+u64 clock_counter(void);
 
 /* lib.c */
 void  *memcpy(void *d, const void *s, size_t n);
@@ -84,20 +65,23 @@ void  kfree(void *p);
 void  heap_stats(size_t *used, size_t *freeb, size_t *blocks);
 
 /* cpu.c / input.c (hardware) */
-struct regs { u64 r15,r14,r13,r12,r11,r10,r9,r8,rdi,rsi,rbp,rbx,rdx,rcx,rax,vec,err,rip,cs,rflags,rsp,ss; };
 void arch_init(void);
+void arch_heap_init(void);
 void arch_idle(void);
 void arch_halt(void);
 void arch_reboot(void);
 void arch_context_init(uintptr_t *saved_sp, uintptr_t stack_top, void (*entry)(void));
 void arch_context_switch(uintptr_t *old_sp, uintptr_t new_sp);
-void tsc_calibrate(void);
-void timer_irq(struct regs *r);
-void input_hw_init(void);
+void arch_cpu_identify(char vendor[13], char brand[49]);
+void timer_tick(void);
+void input_init(void);
 void kbd_irq(void);
 void serial_irq(void);
-void serial_write(const char *b, size_t n);
-void panic(const char *msg, struct regs *r);
+void console_init(void);
+void console_cell(int index, u16 value);
+void console_cursor(int position);
+void console_write(const char *b, size_t n);
+void panic(const char *msg);
 extern u64 irq_count, tick_count;
 extern const char __kernel_end[];
 
@@ -116,12 +100,12 @@ void input_key(int key);
 void mux_tick(void);
 void term_panic(const char *s);
 
-/* ata.c */
-int  ata_init(void);
-int  ata_read(u32 lba, u32 count, void *buf);
-int  ata_write(u32 lba, u32 count, const void *buf);
-extern char ata_model[41];
-extern u32  ata_sectors;
+/* block device */
+int  block_init(void);
+int  block_read(u32 lba, u32 count, void *buf);
+int  block_write(u32 lba, u32 count, const void *buf);
+extern char block_model[41];
+extern u32  block_sectors;
 
 /* vfs */
 struct mount; struct vnode; struct fobj;
@@ -191,8 +175,8 @@ enum { P_FREE, P_RUN, P_ZOMBIE };
 struct proc;
 struct task {
     int tid, state, user, exit_code;
-    uintptr_t rsp; u8 *stack; size_t stack_sz;
-    u64 wake_tsc; const void *chan;
+    uintptr_t saved_sp; u8 *stack; size_t stack_sz;
+    u64 wake_ticks; const void *chan;
     u64 cycles;
     void (*fn)(void *); void *arg;
     struct proc *proc; char name[16];
@@ -206,7 +190,7 @@ struct proc {
     char **argv; void *argblk;
     struct fobj *fd[NFD];
     struct shell *sh;
-    u64 start_tsc;
+    u64 start_ticks;
 };
 struct spawn {
     const char *path;                            /* ELF file (abs) ... */
@@ -218,7 +202,7 @@ struct spawn {
 extern struct task tasks[NTASK];
 extern struct proc procs[NPROC];
 extern struct task *cur;
-extern u64 tsc_khz, boot_tsc, ctx_switches, sys_calls;
+extern u64 clock_khz, boot_ticks, ctx_switches, sys_calls;
 void sched_init(void);
 void schedule(void);
 void block_on(const void *chan);
@@ -241,7 +225,7 @@ struct proc *proc_by_pid(int pid);
 void sched_idle_cycles(u64 *idle, u64 *total);
 
 /* elf.c */
-int elf_load(const char *abs, u8 **image, size_t *sz, u64 *entry);
+int arch_elf_load(const char *abs, u8 **image, size_t *sz, u64 *entry);
 
 /* procfs.c */
 void procfs_note_crash(const char *s);
