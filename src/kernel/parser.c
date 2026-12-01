@@ -25,7 +25,7 @@ const char *parse_skip_paren(const char *p){
     }
     return 0;
 }
-static int scan_word(struct ps *ps, const char **pp){            /* 0 ok, 1 incomplete */
+static int scan_word(const char **pp){                           /* 0 ok, 1 incomplete */
     const char *p = *pp;
     while (*p && *p != ' ' && *p != '\t' && *p != '\n' && !is_op_char(*p)) {
         if (*p == '\\') { if (p[1]) p += 2; else p++; continue; }
@@ -44,7 +44,7 @@ static int scan_word(struct ps *ps, const char **pp){            /* 0 ok, 1 inco
         if (*p == '`') { p++; while (*p && *p != '`') p++; if (!*p) return 1; p++; continue; }
         p++;
     }
-    *pp = p; (void)ps; return 0;
+    *pp = p; return 0;
 }
 static void lex(struct ps *ps, struct tok *t){
     const char *p = ps->p; memset(t, 0, sizeof *t);
@@ -59,7 +59,7 @@ static void lex(struct ps *ps, struct tok *t){
     if (*p == '\n') { t->k = T_NL; ps->p = p + 1; return; }
     const char *start = p;
     if (!is_op_char(*p)) {
-        if (scan_word(ps, &p)) { ps->incomplete = 1; t->k = T_EOF; ps->p = p; return; }
+        if (scan_word(&p)) { ps->incomplete = 1; t->k = T_EOF; ps->p = p; return; }
         int digits = 1; for (const char *q = start; q < p; q++) if (*q < '0' || *q > '9') digits = 0;
         if (!(digits && (*p == '<' || *p == '>'))) { t->k = T_WORD; t->s = start; t->len = (int)(p - start); ps->p = p; return; }
         t->fdpre = 0; for (const char *q = start; q < p; q++) t->fdpre = t->fdpre * 10 + (*q - '0');
@@ -216,13 +216,13 @@ static struct node *parse_andor(struct ps *ps){
 }
 static struct node *parse_list(struct ps *ps){
     struct node *l = mk(ps, N_LIST); if (!l) return 0;
-    struct node **tail = &l->a; int n = 0;
+    struct node **tail = &l->a;
     for (;;) {
         while (peek(ps)->k == T_NL || is_op(peek(ps), ";")) eat(ps);
         struct tok *t = peek(ps);
         if (t->k == T_EOF || is_term(t)) break;
         struct node *ao = parse_andor(ps); if (!ao) return 0;
-        *tail = ao; tail = &ao->next; n++;
+        *tail = ao; tail = &ao->next;
         t = peek(ps);
         if (is_op(t, "&")) { ao->bg = 1; eat(ps); }
         else if (is_op(t, ";") || t->k == T_NL) eat(ps);

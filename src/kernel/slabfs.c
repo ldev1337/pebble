@@ -60,7 +60,7 @@ static int s_lookup(struct mount *m, const char *rel, struct vnode *o){
     *o = (struct vnode){ m, e->size, e->lba, (int)(e - tab), e->type == SLAB_T_DIR ? KT_DIR : KT_FILE };
     return 0;
 }
-static long s_read(struct vnode *v, u32 off, void *buf, size_t n){
+static long s_read(const struct vnode *v, u32 off, void *buf, size_t n){
     static u8 bounce[512];
     if (off >= v->size) return 0;
     if (n > v->size - off) n = v->size - off;

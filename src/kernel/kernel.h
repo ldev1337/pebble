@@ -100,8 +100,6 @@ extern const char __kernel_end[];
 void term_init(void);
 void term_write(int t, const char *b, size_t n);
 void term_layout(int n);
-int  term_nvis(void);
-int  term_focus(void);
 void term_size(int t, int *w, int *h);
 void term_push(int t, int key);
 int  term_pop(int t, int block);                /* raw key, -1 if !block and empty */
@@ -124,7 +122,7 @@ extern u32  ata_sectors;
 struct mount; struct vnode; struct fobj;
 struct fsops {
     int  (*lookup)(struct mount *, const char *rel, struct vnode *out);
-    long (*read)(struct vnode *, u32 off, void *buf, size_t n);
+    long (*read)(const struct vnode *, u32 off, void *buf, size_t n);
     long (*write)(struct vnode *, u32 off, const void *buf, size_t n);
     int  (*readdir)(struct mount *, const char *rel, int idx, struct kdirent *d);
     int  (*create)(struct mount *, const char *rel, struct vnode *out);

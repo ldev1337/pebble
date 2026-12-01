@@ -171,7 +171,6 @@ int proc_kill_pgid(int pgid, int code){
     return n;
 }
 
-void api_proc_main(void *arg);
 static void kproc_main(void *arg){ struct proc *p = arg; proc_exit(p->kfn(p->argc, p->argv)); }
 
 int proc_spawn(const struct spawn *sp){

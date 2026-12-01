@@ -23,7 +23,7 @@ static int r_create(struct mount *m, const char *rel, struct vnode *o){
     }
     return E_NOSPC;
 }
-static long r_read(struct vnode *v, u32 off, void *buf, size_t n){
+static long r_read(const struct vnode *v, u32 off, void *buf, size_t n){
     struct rf *f = &rf[v->idx];
     if (off >= f->size) return 0;
     if (n > f->size - off) n = f->size - off;

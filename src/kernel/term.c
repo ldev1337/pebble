@@ -121,9 +121,6 @@ void term_size(int ti, int *w, int *h){ *w = COLS; *h = T[ti].rows; }
 void term_set_fg(int ti, int pgid){ T[ti].fg_pgid = pgid; }
 int term_intr_take(int ti){ int r = T[ti].intr; T[ti].intr = 0; return r; }
 void term_set_title(int ti, const char *s){ strlcpy(T[ti].title, s, sizeof T[ti].title); }
-int  term_nvis(void){ return nvis; }
-int  term_focus(void){ return focus; }
-
 /* ---- headers / layout ---- */
 static void put_row(int row, const char *s, u8 attr){
     int i = 0;

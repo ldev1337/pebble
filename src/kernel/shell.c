@@ -60,7 +60,7 @@ static int atoi_(const char *s){ int n = 0, neg = 0; if (*s == '-') { neg = 1; s
 static int run_text(struct shell *sh, const char *text, int *incomplete);
 
 /* ---------------- arithmetic: $(( ... )) ---------------- */
-static const char *ap_; static struct shell *ash_; static int abad_;
+static const char *ap_; static int abad_;
 static long a_expr(void);
 static void a_ws(void){ while (*ap_ == ' ') ap_++; }
 static long a_atom(void){
@@ -106,7 +106,7 @@ static long a_expr(void){
         else return v;
     }
 }
-static long arith(struct shell *sh, const char *e, int *bad){ ash_ = sh; ap_ = e; abad_ = 0; long v = a_expr(); a_ws(); if (*ap_) abad_ = 1; *bad = abad_; return v; }
+static long arith(const char *e, int *bad){ ap_ = e; abad_ = 0; long v = a_expr(); a_ws(); if (*ap_) abad_ = 1; *bad = abad_; return v; }
 
 /* ---------------- $(command) capture ---------------- */
 static char *capture(struct shell *sh, const char *text, size_t len){
@@ -141,7 +141,7 @@ static void dollar(struct shell *sh, const char **pp, struct eb *e, int quoted){
             char *ex = dupn(p + 2, (end - 2) - (p + 2) - 0 - 0);
             if (ex) {
                 struct eb sub = {0}; const char *q = ex; while (*q) { if (*q == '$') dollar(sh, &q, &sub, 1); else eb_put(&sub, *q, 1); q++; }
-                eb_put(&sub, 0, 0); int bad; long v = arith(sh, sub.s, &bad);
+                eb_put(&sub, 0, 0); int bad; long v = arith(sub.s, &bad);
                 if (bad == 2) out(sh, "sh: division by zero\n"); else if (bad) out(sh, "sh: bad arithmetic expression\n");
                 char r[24]; ksnprintf(r, sizeof r, "%ld", v); eb_str(e, r, strlen(r), f);
                 kfree(sub.s); kfree(sub.f); kfree(ex); }
@@ -242,8 +242,8 @@ static void glob_rec(const char *prefix, const char *pat, struct vec *found){
         else if (d.type == KT_DIR) { ksnprintf(np, sizeof np, "%s%s/", prefix, d.name); glob_rec(np, e + 1, found); }
     }
 }
-static void glob_into(struct shell *sh, const char *pat, struct vec *out){
-    (void)sh; struct vec found = {0};
+static void glob_into(const char *pat, struct vec *out){
+    struct vec found = {0};
     if (pat[0] == '/') glob_rec("/", pat + 1, &found); else glob_rec("", pat, &found);
     for (int i = 1; i < found.n; i++) { char *k = found.v[i]; int j = i - 1; while (j >= 0 && strcmp(found.v[j], k) > 0) { found.v[j + 1] = found.v[j]; j--; } found.v[j + 1] = k; }
     if (!found.n) { char *lit = kmalloc(strlen(pat) + 1), *w = lit; for (const char *q = pat; *q; q++) { if (*q == '\\' && q[1]) q++; *w++ = *q; } *w = 0; vpush(out, lit); }
@@ -262,7 +262,7 @@ static void expand_fields(struct shell *sh, const char *raw, struct vec *out){
                 if (meta) {
                     struct eb pe = {0};
                     for (int k = 0; k < fb.n - 1; k++) { if (fb.f[k] != 0 && (fb.s[k] == '*' || fb.s[k] == '?' || fb.s[k] == '[' || fb.s[k] == '\\')) eb_put(&pe, '\\', 0); eb_put(&pe, fb.s[k], 0); }
-                    eb_put(&pe, 0, 0); glob_into(sh, pe.s, out); kfree(pe.s); kfree(pe.f);
+                    eb_put(&pe, 0, 0); glob_into(pe.s, out); kfree(pe.s); kfree(pe.f);
                 } else vpush(out, dupn(fb.s, strlen(fb.s)));
                 emitted++; fb.n = 0; in = 0;
             }
@@ -693,14 +693,13 @@ static int sub_main(int argc, char **argv){            /* subshell process: argv
     int saved = sh->status; int st = run_node(sh, n, 0); sh->status = saved;   /* run_node ignores n->bg */
     return st;
 }
-static int spawn_node(struct shell *sh, struct node *n, struct iov *io, int pgid, struct prog *pg){
-    (void)sh;
+static int spawn_node(struct node *n, struct iov *io, int pgid){
     char hex[20]; ksnprintf(hex, sizeof hex, "%lx", (unsigned long)(uintptr_t)n);
     char *av[3] = { "subshell", hex, 0 };
     struct spawn sp; memset(&sp, 0, sizeof sp);
     sp.kfn = sub_main; sp.name = "subshell"; sp.argc = 2; sp.argv = av; sp.pgid = pgid;
     for (int i = 0; i < 3; i++) sp.io[i] = io ? io->f[i] : 0;
-    int pid = proc_spawn(&sp); (void)pg;
+    int pid = proc_spawn(&sp);
     if (pid < 0) { print_err("sh", "subshell", pid); return 0; }
     return pid;
 }
@@ -713,13 +712,13 @@ static int run_pipeline(struct shell *sh, struct node *p, int bg, struct prog *p
         if (c->type == N_CMD) st = run_simple_inline(sh, c, pg, bg, text);
         else if (bg) {                                          /* compound in background -> subshell process */
             struct iov io = {{0}}; int pid = 0;
-            if (!apply_redirs(sh, c->redirs, &io)) pid = spawn_node(sh, c, &io, 0, pg);
+            if (!apply_redirs(sh, c->redirs, &io)) pid = spawn_node(c, &io, 0);
             iov_release(&io);
             if (pid) job_add(sh, &pid, 1, pid, text, pg);
             st = 0;
         } else if (c->type == N_GROUP && c->sub) {             /* ( ... ) = real subshell process */
             struct iov io = {{0}}; int pid = 0;
-            if (!apply_redirs(sh, c->redirs, &io)) pid = spawn_node(sh, c, &io, 0, pg);
+            if (!apply_redirs(sh, c->redirs, &io)) pid = spawn_node(c, &io, 0);
             iov_release(&io);
             st = pid ? wait_fg(sh, &pid, 1, pid, "(sub)") : 1;
         } else st = run_compound_inline(sh, c, pg);
@@ -738,7 +737,7 @@ static int run_pipeline(struct shell *sh, struct node *p, int bg, struct prog *p
             expand_cmd(sh, c, &av);
             if (av.n && !apply_redirs(sh, c->redirs, &io)) pid = spawn_argv(sh, av.n, av.v, &io, pgid);
             vfree(&av); assign_restore(sh, sv, ns);
-        } else if (!apply_redirs(sh, c->redirs, &io)) pid = spawn_node(sh, c, &io, pgid, pg);
+        } else if (!apply_redirs(sh, c->redirs, &io)) pid = spawn_node(c, &io, pgid);
         iov_release(&io);
         if (pid > 0) { if (!pgid) pgid = pid; pids[np++] = pid; }
     }
@@ -752,7 +751,7 @@ static int run_pipeline(struct shell *sh, struct node *p, int bg, struct prog *p
 static int run_andor(struct shell *sh, struct node *ao, struct prog *pg, int force_fg){
     if (ao->bg && !force_fg) {
         if (!ao->a->next) return run_pipeline(sh, ao->a, 1, pg, sh->curtext);
-        int pid = spawn_node(sh, ao, 0, 0, pg);
+        int pid = spawn_node(ao, 0, 0);
         if (pid) job_add(sh, &pid, 1, pid, sh->curtext, pg);
         return 0;
     }
@@ -863,9 +862,9 @@ static int complete(struct shell *sh, char *buf, int *len, int *curp, int max){
         for (int i = 1; i < n; i++) { int k = 0; while (k < common && cand[i][k] == cand[0][k]) k++; common = k; }
         int pl = (int)strlen(prefix), oldlen = *len;
         if (n == 1 || common > pl) {
-            char nw[200]; int dl2 = (int)strlen(dirpart);
+            char nw[200];
             ksnprintf(nw, sizeof nw, "%s%.*s%s", dirpart, common, cand[0], (n == 1 && cand[0][common - 1] != '/') ? " " : "");
-            if (ws + (int)strlen(nw) < max) { strlcpy(word, nw, max - ws); *len = *curp = ws + (int)strlen(nw); res = 1; (void)dl2; }
+            if (ws + (int)strlen(nw) < max) { strlcpy(word, nw, max - ws); *len = *curp = ws + (int)strlen(nw); res = 1; }
             refresh(sh, buf, *len, oldlen, *curp, 0);
         } else {
             out(sh, "\n");
