@@ -9,6 +9,7 @@
 #undef memcpy
 #include "../src/kernel/kernel.h"
 #include "../src/kernel/lib.c"
+#include "../src/arch/x86_64/mem.c"
 #include "../src/kernel/heap.c"
 #include "../src/kernel/term.c"
 #include "../src/kernel/sched.c"
@@ -53,6 +54,20 @@ void console_write(const char *b, size_t n){          /* strip ANSI CSI for read
 }
 static volatile int done;
 extern u16 hostvga[80 * 25];
+static int test_mem_primitives(void){
+    unsigned char src[] = {0x00, 0x7f, 0x80, 0xff};
+    unsigned char dst[sizeof src];
+    if (memcpy(dst, src, sizeof src) != dst || memcmp(dst, src, sizeof src)) return 0;
+    memset(dst, 0x5a, sizeof dst);
+    for (size_t i = 0; i < sizeof dst; i++) if (dst[i] != 0x5a) return 0;
+    if (memcmp(src + 2, src + 1, 1) <= 0) return 0;
+    unsigned char overlap[] = "abcdefg";
+    memmove(overlap + 1, overlap, 7);
+    if (memcmp(overlap, "aabcdefg", 8)) return 0;
+    memmove(overlap, overlap + 1, 7);
+    if (memcmp(overlap, "abcdefg", 7)) return 0;
+    return 1;
+}
 static void feed_or_screen(const char *c){
     if (!strncmp(c, "screen", 6)) {
         int colors = c[6] == 'c';
@@ -106,6 +121,7 @@ static int driver(int argc, char **argv){
 }
 int main(int argc, char **argv){
     (void)argc;
+    if (!test_mem_primitives()) { fprintf(stderr, "memory primitive test failed\n"); return 1; }
     img = fopen(argv[1], "r+b"); if (!img) { perror("img"); return 1; }
     size_t hs = HEAP_SIZE;
     void *arena = mmap(0, hs, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);

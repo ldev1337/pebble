@@ -1,29 +1,5 @@
 #include "kernel.h"
 
-void *memcpy(void *d, const void *s, size_t n){
-    void *r = d;
-    uint8_t *to = d; const uint8_t *from = s;
-    while (n--) *to++ = *from++;
-    return r;
-}
-void *memmove(void *d, const void *s, size_t n){
-    uint8_t *a = d; const uint8_t *b = s;
-    if (a == b || !n) return d;
-    if (a < b) { while (n--) *a++ = *b++; }
-    else { a += n; b += n; while (n--) *--a = *--b; }
-    return d;
-}
-void *memset(void *d, int c, size_t n){
-    void *r = d;
-    uint8_t *to = d;
-    while (n--) *to++ = (uint8_t)c;
-    return r;
-}
-int memcmp(const void *a, const void *b, size_t n){
-    const uint8_t *x = a, *y = b;
-    for (; n; n--, x++, y++) if (*x != *y) return *x - *y;
-    return 0;
-}
 size_t strlen(const char *s){ size_t n = 0; while (s[n]) n++; return n; }
 int strcmp(const char *a, const char *b){
     while (*a && *a == *b) { a++; b++; }

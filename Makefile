@@ -49,10 +49,12 @@ $(B)/boot/stage2.bin: src/boot/x86_64/bios/stage2.S | $(B)/boot
 
 $(B)/prog/%.o: src/prog/%.c src/prog/ulib.h include/kapi.h | $(B)/prog
 	$(CC) $(PCFLAGS) -c $< -o $@
-$(B)/prog/sh: $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o linker/prog.ld
-	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -o $@ $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o
-$(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o linker/prog.ld
-	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -o $@ $< $(B)/prog/start.o
+$(B)/prog/mem.o: src/arch/x86_64/mem.c | $(B)/prog
+	$(CC) $(PCFLAGS) -c $< -o $@
+$(B)/prog/sh: $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(B)/prog/mem.o linker/prog.ld
+	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -o $@ $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(B)/prog/mem.o
+$(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o $(B)/prog/mem.o linker/prog.ld
+	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -o $@ $< $(B)/prog/start.o $(B)/prog/mem.o
 
 $(B)/mkimage: tools/mkimage.c include/slab.h | $(B)
 	$(HOSTCC) -O2 -Wall -o $@ $<

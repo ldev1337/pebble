@@ -12,8 +12,8 @@ struct fobj { int fd, refs, own; };
 int main(int argc, char **argv);
 void *memset(void *d, int c, size_t n);
 void *memcpy(void *d, const void *s, size_t n);
-static inline void *memmove(void *d, const void *s, size_t n){ unsigned char *a = d; const unsigned char *b = s; if ((uintptr_t)a < (uintptr_t)b) while (n--) *a++ = *b++; else { a += n; b += n; while (n--) *--a = *--b; } return d; }
-static inline int memcmp(const void *a, const void *b, size_t n){ const unsigned char *x = a, *y = b; for (; n; n--, x++, y++) if (*x != *y) return (int)*x - (int)*y; return 0; }
+void *memmove(void *d, const void *s, size_t n);
+int memcmp(const void *a, const void *b, size_t n);
 static inline size_t strlen(const char *s){ size_t n = 0; while (s[n]) n++; return n; }
 static inline int strcmp(const char *a, const char *b){ while (*a && *a == *b) { a++; b++; } return (unsigned char)*a - (unsigned char)*b; }
 static inline int strncmp(const char *a, const char *b, size_t n){ for (; n; n--, a++, b++) { if (*a != *b) return (unsigned char)*a - (unsigned char)*b; if (!*a) break; } return 0; }
