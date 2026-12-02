@@ -2,7 +2,7 @@
 /* peek ADDR [LEN]  -- hex dump of memory (identity-mapped, first 1 GiB). Try: peek 0xb8000 64 (VGA), peek 0x10000 (kernel) */
 int main(int argc, char **argv){
     if (argc < 2) { puts("usage: peek addr [len]   (hex addr; < 0x40000000)\n"); return 1; }
-    unsigned long a = u_atoul(argv[1], 16), n = argc > 2 ? u_atoul(argv[2], 10) : 64;
+    unsigned long a = atoul(argv[1], 16), n = argc > 2 ? atoul(argv[2], 10) : 64;
     if (a + n > 0x40000000UL || a + n < a) { puts("peek: address outside the identity-mapped 1 GiB\n"); return 1; }
     for (unsigned long o = 0; o < n; o += 16) {
         printf("%08lx  ", a + o);

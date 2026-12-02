@@ -7,27 +7,27 @@ static unsigned long tsc_now, tsc_prev, khz;
 static unsigned long prevcy[MAXT];
 
 static void snapshot(void){
-    char *b = u_slurp("/proc/tasks", 0); if (!b) return;
-    char *p = b, *l; l = u_nextline(&p);
-    { char *q = l; u_tok(&q); tsc_now = u_atoul(u_tok(&q), 10); u_tok(&q); khz = u_atoul(u_tok(&q), 10); }
-    u_nextline(&p);                                            /* header */
+    char *b = slurp("/proc/tasks", 0); if (!b) return;
+    char *p = b, *l; l = nextline(&p);
+    { char *q = l; tok(&q); tsc_now = atoul(tok(&q), 10); tok(&q); khz = atoul(tok(&q), 10); }
+    nextline(&p);                                            /* header */
     nrows = 0;
-    while ((l = u_nextline(&p)) && nrows < MAXT) {
+    while ((l = nextline(&p)) && nrows < MAXT) {
         char *q = l; struct row *r = &rows[nrows++];
-        r->tid = u_atoi(u_tok(&q)); r->pid = u_atoi(u_tok(&q)); r->st = *u_tok(&q); r->cy = u_atoul(u_tok(&q), 10);
-        char *nm = u_tok(&q); int i = 0; while (nm && nm[i] && i < 15) { r->name[i] = nm[i]; i++; } r->name[i] = 0;
+        r->tid = atoi(tok(&q)); r->pid = atoi(tok(&q)); r->st = *tok(&q); r->cy = atoul(tok(&q), 10);
+        char *nm = tok(&q); int i = 0; while (nm && nm[i] && i < 15) { r->name[i] = nm[i]; i++; } r->name[i] = 0;
         r->prev = r->tid < MAXT ? prevcy[r->tid] : 0;
     }
     for (int i = 0; i < nrows; i++) if (rows[i].tid < MAXT) prevcy[rows[i].tid] = rows[i].cy;
     k->free(b);
 }
 static unsigned long field(const char *path, const char *key){
-    char *b = u_slurp(path, 0); unsigned long v = 0; if (!b) return 0;
-    char *p = b, *l; while ((l = u_nextline(&p))) { char *q = l; char *kn = u_tok(&q); if (kn && !strcmp(kn, key)) { char *x = u_tok(&q); if (x) v = u_atoul(x, 10); break; } }
+    char *b = slurp(path, 0); unsigned long v = 0; if (!b) return 0;
+    char *p = b, *l; while ((l = nextline(&p))) { char *q = l; char *kn = tok(&q); if (kn && !strcmp(kn, key)) { char *x = tok(&q); if (x) v = atoul(x, 10); break; } }
     k->free(b); return v;
 }
 int main(int argc, char **argv){
-    int iters = -1; if (argc > 2 && !strcmp(argv[1], "-n")) iters = u_atoi(argv[2]);
+    int iters = -1; if (argc > 2 && !strcmp(argv[1], "-n")) iters = atoi(argv[2]);
     snapshot(); tsc_prev = tsc_now;
     int w, h; printf(ESC "[?25l" CLS);
     for (int it = 0; iters < 0 || it < iters; it++) {

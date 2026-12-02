@@ -32,10 +32,10 @@ static void del_line(int at){
     if (nl == 0) new_line_at(0, "", 0);
 }
 static void load(const char *f){
-    size_t n = 0; char *b = u_slurp(f, &n);
+    size_t n = 0; char *b = slurp(f, &n);
     if (!b) { new_line_at(0, "", 0); return; }
     char *p = b, *l;
-    while ((l = u_nextline(&p))) new_line_at(nl, l, (int)strlen(l));
+    while ((l = nextline(&p))) new_line_at(nl, l, (int)strlen(l));
     if (!nl) new_line_at(0, "", 0);
     k->free(b);
 }
@@ -118,7 +118,7 @@ int main(int argc, char **argv){
             for (int k2 = 0; k2 < nl; k2++) { int li = (cy + k2) % nl; const char *from = L[li].s + (k2 == 0 ? (cx + 1 <= L[li].len ? cx + 1 : L[li].len) : 0);
                 const char *f = strstr(from, q); if (f) { cy = li; cx = want_x = (int)(f - L[li].s); say("found"); goto found; } }
             say("not found"); found: continue; }
-        case 7: { char q[16]; if (prompt_line("goto line: ", q, sizeof q) > 0) { int n = u_atoi(q); if (n < 1) n = 1; if (n > nl) n = nl; cy = n - 1; cx = want_x = 0; } continue; }
+        case 7: { char q[16]; if (prompt_line("goto line: ", q, sizeof q) > 0) { int n = atoi(q); if (n < 1) n = 1; if (n > nl) n = nl; cy = n - 1; cx = want_x = 0; } continue; }
         default:
             if (key >= 32 && key < 127) { line_ins(l, cx, (char)key); cx++; want_x = cx; dirty = 1; }
         }

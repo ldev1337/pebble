@@ -1,7 +1,7 @@
 #include "ulib.h"
 int main(int argc, char **argv){
     if (argc < 2) { puts("usage: hexdump file [maxbytes]\n"); return 1; }
-    long max = argc > 2 ? u_atoi(argv[2]) : 256;
+    long max = argc > 2 ? atoi(argv[2]) : 256;
     int fd = k->open(argv[1], O_RDONLY);
     if (fd < 0) { printf("hexdump: %s: %s\n", argv[1], k->strerror(fd)); return 1; }
     unsigned char b[16]; long off = 0, n;

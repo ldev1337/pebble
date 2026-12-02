@@ -7,6 +7,24 @@
 #include <stddef.h>
 
 #define KAPI_VERSION 3
+
+#define E_NOENT    (-2)
+#define E_SRCH     (-3)
+#define E_IO       (-5)
+#define E_NOEXEC   (-8)
+#define E_BADF     (-9)
+#define E_BUSY     (-16)
+#define E_NOMEM    (-12)
+#define E_EXIST    (-17)
+#define E_NOTDIR   (-20)
+#define E_ISDIR    (-21)
+#define E_INVAL    (-22)
+#define E_NFILE    (-23)
+#define E_NOSPC    (-28)
+#define E_ROFS     (-30)
+#define E_PIPE     (-32)
+#define E_NOTEMPTY (-39)
+
 #define O_RDONLY 0
 #define O_WRONLY 1
 #define O_CREAT  0x40

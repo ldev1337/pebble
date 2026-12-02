@@ -7,22 +7,6 @@
 
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t u64;
 
-#define E_NOENT  (-2)
-#define E_IO     (-5)
-#define E_NOEXEC (-8)
-#define E_BADF   (-9)
-#define E_NOMEM  (-12)
-#define E_EXIST  (-17)
-#define E_NOTDIR (-20)
-#define E_ISDIR  (-21)
-#define E_INVAL  (-22)
-#define E_NFILE  (-23)
-#define E_NOSPC  (-28)
-#define E_ROFS   (-30)
-#define E_PIPE   (-32)
-#define E_NOTEMPTY (-39)
-#define E_SRCH   (-3)
-#define E_BUSY (-16)
 const char *kstrerror(int e);
 
 /* heap capacity for stacks, process images, and buffers */

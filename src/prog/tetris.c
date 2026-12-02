@@ -25,7 +25,7 @@ static int fits(int t, int r, int x, int y){
     }
     return 1;
 }
-static void spawn(void){
+static void spawn_piece(void){
     pt = nt; nt = rnd(7); pr = 0; px = 3; py = -1;
     if (!fits(pt, pr, px, py)) over = 1;
 }
@@ -47,17 +47,16 @@ static void draw_all(void){
     for (int r = 0; r < BH; r++) for (int c = 0; c < BW; c++) draw_cell(r, c, board[r][c]);
     printf(ESC "[0m");
 }
-static void draw_piece(int erase){
-    for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) if (cell(pt, pr, i, j)) {
-        int by = py + i, bx = px + j; if (by < 0) continue;
-        draw_cell(by, bx, erase ? board[by][bx] : pt + 1);
+static void draw_4x4(int t, int r, int sx, int sy, int mode){
+    for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) {
+        int on = cell(t, r, i, j);
+        if (mode < 0) printf(ESC "[%d;%dH" ESC "[%dm  ", sy + i, sx + j * 2, on ? bgc[t + 1] : 40);
+        else if (on && py + i >= 0) draw_cell(py + i, px + j, mode ? board[py + i][px + j] : t + 1);
     }
     printf(ESC "[0m");
 }
-static void draw_next(void){
-    for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) printf(ESC "[%d;%dH" ESC "[%dm  ", 6 + i, 30 + j * 2, cell(nt, 0, i, j) ? bgc[nt + 1] : 40);
-    printf(ESC "[0m");
-}
+static void draw_piece(int erase){ draw_4x4(pt, pr, 0, 0, erase); }
+static void draw_next(void){ draw_4x4(nt, 0, 30, 6, -1); }
 static void draw_stats(void){
     printf(ESC "[11;38H" ESC "[1;32m%6d" ESC "[12;38H%6d" ESC "[13;38H%6d" ESC "[0m", score, lines, level);
 }
@@ -74,7 +73,7 @@ static void lock_piece(void){
     score += pts[cleared] * (level + 1); lines += cleared; level = lines / 10;
     if (cleared) { for (int r = 0; r < BH; r++) for (int c = 0; c < BW; c++) draw_cell(r, c, board[r][c]); printf(ESC "[0m"); }
 }
-static void reset(void){ memset(board, 0, sizeof board); score = lines = level = over = paused = 0; nt = rnd(7); spawn(); draw_all(); draw_next(); }
+static void reset(void){ memset(board, 0, sizeof board); score = lines = level = over = paused = 0; nt = rnd(7); spawn_piece(); draw_all(); draw_next(); }
 int main(int argc, char **argv){
     (void)argc; (void)argv; int w, h; k->tty_size(&w, &h);
     rng ^= k->clock_ticks();
@@ -91,7 +90,8 @@ int main(int argc, char **argv){
             if (key == 'r' || key == 'R') { reset(); draw_piece(0); last = k->ms(); } else k->sleep_ms(30);
             continue;
         }
-        if (key == 'p' || key == 'P') { paused = !paused; printf(ESC "[8;8H" ESC "[1;33m%s" ESC "[0m", paused ? " PAUSED " : "        "); if (!paused) for (int c = 0; c < BW; c++) draw_cell(3, c, board[3][c]); }
+        if (key == 'p' || key == 'P') { paused = !paused; printf(ESC "[8;8H" ESC "[1;33m%s" ESC "[0m", paused ? " PAUSED " : "        "); 
+            if (!paused) for (int c = 0; c < BW; c++) draw_cell(3, c, board[3][c]); }
         if (paused) { k->sleep_ms(30); last = k->ms(); continue; }
         int moved = 0, nx = px, nr = pr, ny = py;
         if (key == KEY_LEFT) nx--; else if (key == KEY_RIGHT) nx++;
@@ -105,7 +105,7 @@ int main(int argc, char **argv){
         if (hard || k->ms() - last >= (unsigned long)interval) {
             last = k->ms();
             if (!hard && fits(pt, pr, px, py + 1)) { draw_piece(1); py++; moved = 1; }
-            else if (hard || !fits(pt, pr, px, py + 1)) { draw_piece(0); lock_piece(); spawn(); draw_next(); draw_stats(); if (!over) draw_piece(0); continue; }
+            else if (hard || !fits(pt, pr, px, py + 1)) { draw_piece(0); lock_piece(); spawn_piece(); draw_next(); draw_stats(); if (!over) draw_piece(0); continue; }
         }
         if (moved) { draw_piece(0); draw_stats(); }
         k->sleep_ms(10);

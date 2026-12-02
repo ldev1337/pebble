@@ -86,8 +86,14 @@ LBA 0 stage1 | 1..16 stage2 | 32 superblock | 64.. kernel | 1152.. NAME TABLE (5
 
 ## Repo map
 ```
-include/{slab.h,kapi.h}   src/boot/{stage1.S,stage2.S}   src/kernel/{entry.S ctx.S cpu.c input.c term.c sched.c io.c vfs.c slabfs.c ramfs.c
-procfs.c elf.c api.c parser.c shell.c heap.c ata.c lib.c main.c}   src/prog/*.c   linker/   tools/mkimage.c   rootfs/   tests/
+include/{kapi.h,slab.h}
+linker/{kernel.ld,prog.ld}
+src/boot/x86_64/bios/{stage1.S,stage2.S}
+src/arch/x86_64/{entry.S,ctx.S,cpu.c,elf.c,io.h,memory.h,trap.h}
+src/platform/pc/{ata_pio.c,pc_input.c,console.c}
+src/kernel/{api.c,heap.c,io.c,lib.c,main.c,procfs.c,ramfs.c,sched.c,slabfs.c,term.c,vfs.c,kernel.h}
+src/prog/{*.c,start.c,ulib.h,parser.c,parser.h}
+tools/mkimage.c   rootfs/   tests/   build/
 ```
 
 ## Design notes / honest limits

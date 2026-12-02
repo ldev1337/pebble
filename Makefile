@@ -9,7 +9,7 @@ KVM      ?= $(shell [ -w /dev/kvm ] && echo 1 || echo 0)
 KVMFLAGS := $(if $(filter 1,$(KVM)),-enable-kvm -cpu host)
 
 B       := build
-CFLAGS  := -std=gnu11 -O3 -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
+CFLAGS  := -std=gnu11 -Os -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
            -fno-stack-protector -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables \
            -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude
 KCFLAGS := $(CFLAGS) -Isrc/kernel
@@ -87,3 +87,15 @@ test: $(B)/pebble.img $(B)/host_test
 	@timeout 60  $(B)/host_test $(B)/test.img < tests/commands4.txt > $(B)/t4.log 2>&1; echo "run4 (tetris) exit=$$?"
 	@sh tests/check.sh $(B)
 .PHONY: test
+
+image-size: $(B)/pebble.img $(B)/kernel.bin
+	@printf '\nKernel and image sizes\n'
+	@for file in $(B)/kernel.bin $(B)/pebble.img; do size=$$(stat -c '%s' $$file); human=$$(numfmt --to=iec-i --suffix=B $$size); printf '%-20s %12s\n' $$file $$human; done
+
+prog-size: $(PBIN)
+	@printf '\nProgram binary sizes\n'
+	@for file in $(PBIN); do size=$$(stat -c '%s' $$file); human=$$(numfmt --to=iec-i --suffix=B $$size); name=$${file##*/}; printf '%-20s %12s\n' $$name $$human; done
+
+size: image-size prog-size
+
+.PHONY: all run run-nox clean image-size prog-size size
