@@ -31,12 +31,12 @@ free
 uptime
 top -n 1
 nosuchcmd; echo status=$?
-echo "unterminated
-if true; then
-echo a && 
-echo end
 bench call ctx pipe fs disk mem spawn
 echo done > /nonexistent/dir/file
 hexdump /etc/motd 32
 time echo timed
 type ls hello hi
+echo "unterminated
+if true; then
+echo a && 
+echo end

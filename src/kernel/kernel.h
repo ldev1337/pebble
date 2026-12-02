@@ -181,15 +181,13 @@ struct task {
     void (*fn)(void *); void *arg;
     struct proc *proc; char name[16];
 };
-struct shell;
 struct proc {
-    int pid, ppid, pgid, state, status, term, nthreads, argc;
+    int pid, ppid, pgid, spawn_pgid, state, status, term, nthreads, argc;
     char name[24], cwd[128];
     u8 *image; size_t image_sz; u64 entry;
     int (*kfn)(int, char **);
     char **argv; void *argblk;
     struct fobj *fd[NFD];
-    struct shell *sh;
     u64 start_ticks;
 };
 struct spawn {
@@ -230,10 +228,6 @@ int arch_elf_load(const char *abs, u8 **image, size_t *sz, u64 *entry);
 /* procfs.c */
 void procfs_note_crash(const char *s);
 
-/* shell.c */
-struct shell *shell_new(int term);
-int shell_kmain(int argc, char **argv);
-const char *env_get(const char *name);          /* via current process's shell */
 extern const struct kapi kapi_table;
 void api_proc_main(void *arg);
 #endif

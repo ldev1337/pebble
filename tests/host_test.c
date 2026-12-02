@@ -19,7 +19,6 @@
 #include "../src/kernel/procfs.c"
 #include "../src/arch/x86_64/elf.c"
 #include "../src/kernel/api.c"
-#include "../src/kernel/parser.c"
 
 u64 irq_count, tick_count;
 u64 irq_save(void){ return 0; }
@@ -52,10 +51,6 @@ void console_write(const char *b, size_t n){          /* strip ANSI CSI for read
         putchar(c);
     }
 }
-#define main shell_main_unused
-#include "../src/kernel/shell.c"
-#undef main
-
 static volatile int done;
 extern u16 hostvga[80 * 25];
 static void feed_or_screen(const char *c){
@@ -76,6 +71,8 @@ static void feed_or_screen(const char *c){
             else if (*c == '^' && c[1]) { term_push(0, c[1] & 0x1F); c += 2; }
             else term_push(0, *c++);
         }
+        u64 until = clock_counter() + 20 * clock_khz;
+        while (clock_counter() < until) schedule();
         return;
     }
     if (!strncmp(c, "mute", 4)) { muted = 1; return; }
@@ -84,16 +81,27 @@ static void feed_or_screen(const char *c){
 }
 static int driver(int argc, char **argv){
     (void)argc; (void)argv;
-    struct shell *sh = shell_new(0); cur->proc->sh = sh; cur->proc->term = 0;
+    char *av[] = { "sh", "0", 0 };
+    struct spawn sp = { .path = "/os/prog/sh", .name = "sh", .argc = 2, .argv = av };
+    int shell = proc_spawn(&sp);
+    if (shell < 0) { printf("spawn shell: %d\n", shell); return 1; }
     char line[512];
     while (fgets(line, sizeof line, stdin)) {
-        line[strlen(line) - 1] = 0; if (!line[0]) continue;
+        size_t n = strlen(line); if (n && line[n - 1] == '\n') line[--n] = 0;
+        if (!n) continue;
         if (line[0] == '@') { feed_or_screen(line + 1); continue; }
         printf("$ %s\n", line); fflush(stdout);
-        int inc = 0; sh->status = run_text(sh, line, &inc);
-        if (inc) printf("[incomplete input]\n");
-        printf("[status %d]\n", sh->status); fflush(stdout);
+        for (size_t i = 0; i < n; i++) {
+            term_push(0, (unsigned char)line[i]);
+            if ((i & 31) == 31) schedule();
+        }
+        term_push(0, '\n');
+        u64 until = clock_counter() + 150 * clock_khz;
+        while (clock_counter() < until) schedule();
+        fflush(stdout);
     }
+    u64 until = clock_counter() + 500 * clock_khz;
+    while (clock_counter() < until) schedule();
     done = 1; return 0;
 }
 int main(int argc, char **argv){

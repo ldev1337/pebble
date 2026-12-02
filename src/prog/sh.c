@@ -1,26 +1,113 @@
-#include "kernel.h"
+#include "ulib.h"
 #include "parser.h"
-/* Pebble shell: one instance per virtual terminal, runs as a (cooperative) kernel process.
- * Pipes, &, jobs, if/while/until/for, { }, ( ), redirections (< > >> n> n>&m), $VAR ${VAR:-d} $? $$ $# $1..,
- * $(cmd), $((expr)), globs (* ? [..]), aliases, scripts (source / *.sh), line editor with history + completion. */
+#include <stdarg.h>
+#undef printf
+#undef puts
+#undef putchar
+#define api k
+static inline int sh_strncmp(const char *a,const char *b,size_t n){for(;n;n--,a++,b++){if(*a!=*b)return (unsigned char)*a-(unsigned char)*b;if(!*a)break;}return 0;}
+static inline int sh_memcmp(const void *a,const void *b,size_t n){const unsigned char *x=a,*y=b;for(;n;n--,x++,y++)if(*x!=*y)return *x-*y;return 0;}
+static inline void *sh_memmove(void *d,const void *s,size_t n){unsigned char *a=d;const unsigned char *b=s;if(a<b)while(n--)*a++=*b++;else{a+=n;b+=n;while(n--)*--a=*--b;}return d;}
+static inline char *sh_strchr(const char *s,int c){for(;;s++){if(*s==(char)c)return (char*)s;if(!*s)return 0;}}
+static inline size_t sh_strlcpy(char *d,const char *s,size_t n){size_t l=u_strlen(s);if(n){size_t c=l>=n?n-1:l;memcpy(d,s,c);d[c]=0;}return l;}
+static inline int sh_snprintf(char *b,size_t n,const char *f,...){
+    va_list ap;va_start(ap,f);size_t o=0;
+#define SH_PUT(c) do{if(o+1<n)b[o]=(c);o++;}while(0)
+    for(;*f;f++){if(*f!='%'){SH_PUT(*f);continue;}f++;int left=0,zero=0,width=0,prec=-1,lng=0;for(;;f++){if(*f=='-')left=1;else if(*f=='0')zero=1;else break;}if(*f=='*'){width=va_arg(ap,int);f++;}else while(*f>='0'&&*f<='9')width=width*10+(*f++-'0');if(*f=='.'){f++;prec=0;if(*f=='*'){prec=va_arg(ap,int);f++;}else while(*f>='0'&&*f<='9')prec=prec*10+(*f++-'0');}while(*f=='l'||*f=='z'||*f=='h'){if(*f!='h')lng++;f++;}char tmp[32];const char *v=tmp;int len=0;char sign=0,pfx=0;switch(*f){case 'c':tmp[0]=(char)va_arg(ap,int);len=1;break;case 's':v=va_arg(ap,const char*);if(!v)v="(null)";len=(int)u_strlen(v);if(prec>=0&&len>prec)len=prec;break;case 'd':case 'i':case 'u':case 'x':case 'X':case 'p':{unsigned long long x;int base=10,up=*f=='X';if(*f=='d'||*f=='i'){long long z=lng?va_arg(ap,long long):va_arg(ap,int);if(z<0){sign='-';x=(unsigned long long)-z;}else x=z;}else if(*f=='p'){x=(uintptr_t)va_arg(ap,void*);base=16;pfx=1;}else{x=lng?va_arg(ap,unsigned long long):va_arg(ap,unsigned int);if(*f!='u')base=16;}char r[24];int j=0;do{int d=x%base;r[j++]=d<10?'0'+d:(up?'A':'a')+d-10;x/=base;}while(x);while(j)tmp[len++]=r[--j];break;}case '%':tmp[0]='%';len=1;break;default:SH_PUT('%');if(*f)SH_PUT(*f);else f--;continue;}int pad=width-len-(sign?1:0)-(pfx?2:0);if(pad<0)pad=0;if(!left&&!zero)while(pad--)SH_PUT(' ');if(sign)SH_PUT(sign);if(pfx){SH_PUT('0');SH_PUT('x');}if(!left&&zero)while(pad--)SH_PUT('0');for(int j=0;j<len;j++)SH_PUT(v[j]);if(left)while(pad--)SH_PUT(' ');}
+    if(n)b[o<n?o:n-1]=0;va_end(ap);return (int)o;
+#undef SH_PUT
+}
+#define strlen u_strlen
+#define strcmp u_strcmp
+#define strncmp sh_strncmp
+#define memcmp sh_memcmp
+#define memmove sh_memmove
+#define strchr sh_strchr
+#define strlcpy sh_strlcpy
+#define ksnprintf sh_snprintf
+typedef uint64_t u64;
+typedef uint32_t u32;
+typedef uint8_t u8;
+#define E_NOENT (-2)
+#define E_IO (-5)
+#define E_NOEXEC (-8)
+#define E_BADF (-9)
+#define E_NOMEM (-12)
+#define E_EXIST (-17)
+#define E_NOTDIR (-20)
+#define E_ISDIR (-21)
+#define E_INVAL (-22)
+#define E_NFILE (-23)
+#define E_NOSPC (-28)
+#define E_ROFS (-30)
+#define E_PIPE (-32)
+#define E_NOTEMPTY (-39)
+#define E_SRCH (-3)
+#define KT_FILE 1
+#define KT_DIR 2
+#define kmalloc(n) api->malloc(n)
+#define krealloc(p,n) api->realloc((p),(n))
+#define kfree(p) api->free(p)
+#define kprintf(...) api->printf(__VA_ARGS__)
+#define kputs(s) api->puts(s)
+#define kputc(c) api->putc(c)
+#define kstrerror(e) api->strerror(e)
+#define clock_counter() api->clock_ticks()
+#define clock_khz api->clock_khz()
+#define term_set_fg(t,p) api->set_foreground(p)
+#define term_set_title(t,s) ((void)0)
+#define term_intr_take(t) (0)
+#define irq_window() api->yield()
+#define schedule() api->yield()
+#define term_layout(n) ((void)0)
+struct vnode { uint32_t size; uint8_t type; };
+struct fobj { int fd, refs, own; };
+struct spawn { const char *path, *name; int argc; char **argv; struct fobj *io[3]; int pgid; };
+static struct fobj stdio_fds[3] = {{0,1,0},{1,1,0},{2,1,0}};
+static unsigned scratch_used;
 struct job { int used, id, pgid, pids[8], npids; char text[48]; struct prog *pg; };
 struct prog { struct arena ar; int refs; };
 struct shell {
-    int term, status, depth, next_job, argc;
+    int term, status, depth, next_job, argc, cap_id;
+    char cwd[128];
     char curtext[48];
     char **argv;
     struct { char k[16], v[96]; int used; } env[32], alias[16];
     char hist[16][200]; int hist_n;
     struct job jobs[8];
 };
-#define SH() (cur->proc->sh)
+static struct shell *active_shell;
+static void *kcalloc(size_t n,size_t z){ size_t b=n*z; void *p=api->malloc(b); if(p) memset(p,0,b); return p; }
+static int vfs_stat(const char *p,struct vnode *v){ struct kstat s; int r=api->stat(p,&s); if(!r){v->size=s.size;v->type=s.type;} return r; }
+static int vfs_readdir(const char *p,int i,struct kdirent *d){ return api->readdir(p,i,d); }
+static int vfs_abspath(const char *cwd,const char *p,char *o,size_t n){ (void)cwd; return api->abspath(p,o,n); }
+static int vfs_open(const char *p,int flags,struct fobj **out){ int fd=api->open(p,flags); if(fd<0)return fd; struct fobj *f=api->malloc(sizeof *f); if(!f){api->close(fd);return E_NOMEM;} *f=(struct fobj){fd,1,1};*out=f;return 0; }
+static long fo_read(struct fobj *f,void *b,size_t n){ return api->read(f->fd,b,n); }
+static struct fobj *fo_ref(struct fobj *f){ if(f) f->refs++; return f; }
+static void fo_put(struct fobj *f){ if(f && --f->refs==0){if(f->own)api->close(f->fd);api->free(f);} }
+static int fo_pipe(struct fobj **r,struct fobj **w){ int f[2],e=api->pipe(f); if(e)return e; *r=api->malloc(sizeof **r); *w=api->malloc(sizeof **w); if(!*r||!*w){if(*r)api->free(*r);if(*w)api->free(*w);api->close(f[0]);api->close(f[1]);return E_NOMEM;} **r=(struct fobj){f[0],1,1}; **w=(struct fobj){f[1],1,1}; return 0; }
+static int fd_save(int fd){ for(int i=0;i<4;i++){int n=12+i;if(!(scratch_used&(1u<<i))){if(api->dup2(fd,n)<0)return -1;scratch_used|=1u<<i;return n;}} return -1; }
+static void fd_restore(int slot,int dst){ if(slot>=12&&slot<=15){api->dup2(slot,dst);api->close(slot);scratch_used&=~(1u<<(slot-12));} }
+static long io_read(int fd,void *b,size_t n){ return api->read(fd,b,n); }
+static long io_write(int fd,const void *b,size_t n){ return api->write(fd,b,n); }
+static int proc_spawn(const struct spawn *sp){ int f[3]; for(int i=0;i<3;i++) f[i]=sp->io[i]?sp->io[i]->fd:-1; return api->spawn(sp->path,(char**)sp->argv,f[0],f[1],f[2]); }
+static int proc_wait(int pid,int *st,int nohang){ (void)nohang; return api->wait(pid,st); }
+static int proc_kill_pid(int pid,int code){ (void)code; return api->kill(pid); }
+static int term_pop(int t,int block){ (void)t; return block?api->getkey():api->pollkey(); }
+static void term_write(int t,const char *b,size_t n){ (void)t; api->write(1,b,n); }
+
+
+/* Pebble shell: one instance per virtual terminal, runs as a (cooperative) kernel process.
+ * Pipes, &, jobs, if/while/until/for, { }, ( ), redirections (< > >> n> n>&m), $VAR ${VAR:-d} $? $$ $# $1..,
+ * $(cmd), $((expr)), globs (* ? [..]), aliases, scripts (source / *.sh), line editor with history + completion. */
+#define SH() (active_shell)
 
 static void out(struct shell *sh, const char *s){ term_write(sh->term, s, strlen(s)); }
 
 /* ---------------- environment / aliases ---------------- */
 const char *env_get(const char *k){
     struct shell *sh = SH(); if (!sh) return 0;
-    if (!strcmp(k, "PWD")) return cur->proc->cwd;
+    if (!strcmp(k, "PWD")) return SH()->cwd;
     for (int i = 0; i < 32; i++) if (sh->env[i].used && !strcmp(sh->env[i].k, k)) return sh->env[i].v;
     return 0;
 }
@@ -111,23 +198,20 @@ static long arith(const char *e, int *bad){ ap_ = e; abad_ = 0; long v = a_expr(
 /* ---------------- $(command) capture ---------------- */
 static char *capture(struct shell *sh, const char *text, size_t len){
     char *t = dupn(text, len); if (!t) return 0;
-    struct fobj *sink = fo_new(F_MEM); if (!sink) { kfree(t); return 0; }
-    sink->flags = O_WRONLY;
-    struct fobj *saved = cur->proc->fd[1]; cur->proc->fd[1] = sink;
-    int inc; int st = run_text(sh, t, &inc); sh->status = st;
-    cur->proc->fd[1] = saved;
-    kfree(t);
-    char *r = sink->buf ? (char *)sink->buf : 0; size_t n = sink->size;
-    sink->buf = 0; fo_put(sink);
-    if (!r) return dupn("", 0);
-    while (n && r[n - 1] == '\n') n--;
-    r[n] = 0; return r;
+    char path[64]; ksnprintf(path,sizeof path,"/tmp/.shcap-%d-%d",api->getpid(),++sh->cap_id);
+    int fd=api->open(path,O_WRONLY|O_CREAT|O_TRUNC); if(fd<0){kfree(t);return 0;}
+    int save=fd_save(1); if(save<0){api->close(fd);api->unlink(path);kfree(t);return 0;}
+    if(api->dup2(fd,1)<0){fd_restore(save,1);api->close(fd);api->unlink(path);kfree(t);return 0;}
+    api->close(fd); int inc=0; sh->status=run_text(sh,t,&inc); fd_restore(save,1); kfree(t);
+    fd=api->open(path,O_RDONLY); api->unlink(path); if(fd<0)return dupn("",0);
+    char *r=u_readfd(fd,0); api->close(fd); if(!r)return 0;
+    size_t n=strlen(r);while(n&&r[n-1]=='\n')n--;r[n]=0;return r;
 }
 
 /* ---------------- word expansion ---------------- */
 static const char *special_var(struct shell *sh, char c, char *buf){
     if (c == '?') { ksnprintf(buf, 16, "%d", sh->status); return buf; }
-    if (c == '$') { ksnprintf(buf, 16, "%d", cur->proc->pid); return buf; }
+    if (c == '$') { ksnprintf(buf, 16, "%d", api->getpid()); return buf; }
     if (c == '#') { ksnprintf(buf, 16, "%d", sh->argc > 0 ? sh->argc - 1 : 0); return buf; }
     if (c >= '0' && c <= '9') { int i = c - '0'; return (i < sh->argc && sh->argv) ? sh->argv[i] : (i == 0 ? "pebble" : ""); }
     return 0;
@@ -229,11 +313,11 @@ static void glob_rec(const char *prefix, const char *pat, struct vec *found){
     if (!meta) {
         char lit[64]; size_t k = 0; for (size_t i = 0; i < cl; i++) { if (comp[i] == '\\' && comp[i + 1]) i++; lit[k++] = comp[i]; } lit[k] = 0;
         ksnprintf(np, sizeof np, "%s%s%s", prefix, lit, last ? "" : "/");
-        if (last) { struct vnode vn; vfs_abspath(cur->proc->cwd, np, ab, sizeof ab); if (!vfs_stat(ab, &vn)) vpush(found, dupn(np, strlen(np))); }
+        if (last) { struct vnode vn; vfs_abspath(SH()->cwd, np, ab, sizeof ab); if (!vfs_stat(ab, &vn)) vpush(found, dupn(np, strlen(np))); }
         else glob_rec(np, e + 1, found);
         return;
     }
-    vfs_abspath(cur->proc->cwd, prefix[0] ? prefix : ".", ab, sizeof ab);
+    vfs_abspath(SH()->cwd, prefix[0] ? prefix : ".", ab, sizeof ab);
     struct kdirent d;
     for (int i = 0; vfs_readdir(ab, i, &d) == 0; i++) {
         if (d.name[0] == '.' && comp[0] != '.') continue;
@@ -282,7 +366,7 @@ static const struct builtin *find_builtin(const char *n);
 static int run_argv(struct shell *sh, int argc, char **argv);
 
 static void print_err(const char *who, const char *what, int e){ kprintf("\x1b[91m%s: %s: %s\x1b[0m\n", who, what, kstrerror(e)); }
-static int apath(const char *p, char *o){ return vfs_abspath(cur->proc->cwd, p, o, 128); }
+static int apath(const char *p, char *o){ return vfs_abspath(SH()->cwd, p, o, 128); }
 
 static int b_echo(int argc, char **argv){
     int i = 1, nl = 1;
@@ -291,14 +375,14 @@ static int b_echo(int argc, char **argv){
     if (nl) kputc('\n');
     return 0;
 }
-static int b_pwd(int c, char **v){ (void)c; (void)v; kprintf("%s\n", cur->proc->cwd); return 0; }
+static int b_pwd(int c, char **v){ (void)c; (void)v; kprintf("%s\n", SH()->cwd); return 0; }
 static int b_cd(int argc, char **argv){
     char a[128]; const char *t = argc > 1 ? argv[1] : (env_get("HOME") ? env_get("HOME") : "/");
     if (apath(t, a)) return 1;
     struct vnode vn; int r = vfs_stat(a, &vn);
     if (r) { print_err("cd", t, r); return 1; }
     if (vn.type != KT_DIR) { print_err("cd", t, E_NOTDIR); return 1; }
-    strlcpy(cur->proc->cwd, a, sizeof cur->proc->cwd); return 0;
+    if (api->chdir(a)) { print_err("cd", t, E_NOTDIR); return 1; } strlcpy(SH()->cwd, a, sizeof SH()->cwd); return 0;
 }
 static int ls_one(const char *path, int lflag, int header){
     char a[128]; if (apath(path, a)) return 1;
@@ -365,18 +449,11 @@ static int b_alias(int argc, char **argv){
 }
 static int b_unalias(int argc, char **argv){ struct shell *sh = SH(); for (int i = 1; i < argc; i++) for (int k = 0; k < 16; k++) if (sh->alias[k].used && !strcmp(sh->alias[k].k, argv[i])) sh->alias[k].used = 0; return 0; }
 static int b_clear(int c, char **v){ (void)c; (void)v; kputs("\x1b[2J\x1b[H"); return 0; }
-static int b_split(int argc, char **argv){
-    if (argc < 2 || argv[1][0] < '1' || argv[1][0] > '3') { kputs("usage: split 1|2|3   (also Ctrl-B 1/2/3, F1-F3 to focus)\n"); return 1; }
-    term_layout(argv[1][0] - '0'); return 0;
-}
-static int b_disk(int c, char **v){
-    if (c > 1 && !strcmp(v[1], "compact")) { long r = slabfs_compact(); if (r < 0) { print_err("disk", "compact", (int)r); return 1; } kprintf("reclaimed %lu KiB\n", (unsigned long)r / 2); return 0; }
-    if (c > 1 && !strcmp(v[1], "check")) return slabfs_check() != 0;
-    (void)c; (void)v; kprintf("storage: %s  %u sectors (%u MiB)\n", block_model, block_sectors, block_sectors >> 11); slabfs_info(); return 0;
-}
+static int b_split(int argc, char **argv){ (void)argc;(void)argv;kputs("split is managed by the terminal driver\n");return 1; }
+static int b_disk(int c, char **v){ (void)c;(void)v; char *b=u_slurp("/proc/mounts",0);if(!b){kputs("disk information unavailable\n");return 1;}kputs(b);kfree(b);return 0; }
 static int b_ver(int c, char **v){ (void)c; (void)v; kputs("Pebble 0.2  preemptive single core\n"); return 0; }
-static int b_reboot(int c, char **v){ (void)c; (void)v; arch_reboot(); return 0; }
-static int b_halt(int c, char **v){ (void)c; (void)v; kputs("halted.\n"); arch_halt(); return 0; }
+static int b_reboot(int c, char **v){ (void)c;(void)v;kputs("reboot is a kernel operation\n");return 1; }
+static int b_halt(int c, char **v){ (void)c;(void)v;kputs("halt is a kernel operation\n");return 1; }
 static int b_true(int c, char **v){ (void)c; (void)v; return 0; }
 static int b_false(int c, char **v){ (void)c; (void)v; return 1; }
 static int b_history(int c, char **v){
@@ -505,6 +582,7 @@ static int b_help(int c, char **v){
 static void prog_unref(struct prog *pg){ if (pg && --pg->refs == 0) { kfree(pg->ar.p); kfree(pg); } }
 static void job_free(struct job *j){ prog_unref(j->pg); memset(j, 0, sizeof *j); }
 static int loop_tick(struct shell *sh){            /* let IRQs in, give others a turn, notice Ctrl-C */
+    (void)sh;
     irq_window();
     schedule();
     return term_intr_take(sh->term);
@@ -517,7 +595,7 @@ static int apply_redirs(struct shell *sh, struct redir *r, struct iov *io){
         if (r->fd < 0 || r->fd > 2) { kputs("sh: only fds 0-2 can be redirected\n"); return 1; }
         if (r->kind == R_DUP) {
             if (r->dupfd < 0 || r->dupfd > 2) { kputs("sh: bad fd duplication\n"); return 1; }
-            struct fobj *src = io->f[r->dupfd] ? io->f[r->dupfd] : cur->proc->fd[r->dupfd];
+            struct fobj *src = io->f[r->dupfd] ? io->f[r->dupfd] : &stdio_fds[r->dupfd];
             if (!src) { kputs("sh: bad fd\n"); return 1; }
             if (io->f[r->fd]) fo_put(io->f[r->fd]);
             io->f[r->fd] = fo_ref(src); continue;
@@ -549,32 +627,29 @@ static int sub_main(int argc, char **argv);
 static int is_script(const char *p){ size_t l = strlen(p); return l > 3 && !strcmp(p + l - 3, ".sh"); }
 
 /* spawn argv as a process (builtin, script or ELF). returns pid > 0, or <= 0 with status already set */
+static void ptr_text(char *b,size_t n,const void *p){ ksnprintf(b,n,"%lx",(unsigned long)(uintptr_t)p); }
+static uintptr_t ptr_value(const char *s){ uintptr_t v=0; for(;*s;s++){int d=*s>='0'&&*s<='9'?*s-'0':*s>='a'&&*s<='f'?*s-'a'+10:*s>='A'&&*s<='F'?*s-'A'+10:99;if(d>=16)break;v=v*16+d;}return v; }
 static int spawn_argv(struct shell *sh, int argc, char **argv, struct iov *io, int pgid){
-    struct spawn sp; memset(&sp, 0, sizeof sp);
-    sp.argc = argc; sp.argv = argv; sp.name = argv[0]; sp.pgid = pgid;
-    for (int i = 0; i < 3; i++) sp.io[i] = io ? io->f[i] : 0;
-    const struct builtin *b = find_builtin(argv[0]);
-    char path[128]; char *sargv[16]; char sp0[8] = "source";
-    if (b) sp.kfn = b->fn;
+    struct spawn sp; memset(&sp,0,sizeof sp); sp.name=argv[0]; sp.pgid=pgid;
+    for(int i=0;i<3;i++)sp.io[i]=io?io->f[i]:0;
+    const struct builtin *b=find_builtin(argv[0]); char path[128],shp[20]; char *av[20]; int n=0;
+    ptr_text(shp,sizeof shp,sh);
+    if(b){ av[n++]="sh";av[n++]="--builtin";av[n++]=shp;for(int i=0;i<argc&&n<19;i++)av[n++]=argv[i];sp.path="/os/prog/sh";sp.argv=av;sp.argc=n; }
     else {
-        int r = resolve(argv[0], path);
-        if (r) { if (r == E_NOENT) print_err("sh", argv[0], E_NOENT); else print_err("sh", argv[0], r); sh->status = 127; return 0; }
-        if (is_script(path)) {                                    /* run script in a subshell process */
-            sargv[0] = sp0; sargv[1] = path; int n = 2; for (int i = 1; i < argc && n < 15; i++) sargv[n++] = argv[i];
-            sp.kfn = b_source; sp.argc = n; sp.argv = sargv;
-        } else sp.path = path;
+        int r=resolve(argv[0],path);
+        if(r){print_err("sh",argv[0],E_NOENT);sh->status=127;return 0;}
+        if(is_script(path)){av[n++]="sh";av[n++]="--script";av[n++]=shp;av[n++]=path;for(int i=1;i<argc&&n<19;i++)av[n++]=argv[i];sp.path="/os/prog/sh";sp.argv=av;sp.argc=n;}
+        else {sp.path=path;sp.argv=argv;sp.argc=argc;}
     }
-    int pid = proc_spawn(&sp);
-    if (pid < 0) { print_err("sh", argv[0], pid); sh->status = 126; return 0; }
-    return pid;
+    if (sp.argv == av) av[n] = 0;
+    int pid=proc_spawn(&sp);
+    if(pid<0){print_err("sh",argv[0],pid);sh->status=126;return 0;}return pid;
 }
 static int wait_fg(struct shell *sh, int *pids, int n, int pgid, const char *title){
-    int st = 0;
-    term_set_fg(sh->term, pgid); term_set_title(sh->term, title);
-    for (int i = 0; i < n; i++) if (pids[i]) proc_wait(pids[i], &st, 0);
-    term_set_fg(sh->term, 0); term_set_title(sh->term, "sh"); term_intr_take(sh->term);
-    if (st == 130) kputs("^C\n");
-    return st;
+    (void)sh;(void)title; int st=0;
+    term_set_fg(0,pgid);
+    for(int i=0;i<n;i++) if(pids[i]) proc_wait(pids[i],&st,0);
+    term_set_fg(0,0); if(st==130)kputs("^C\n"); return st;
 }
 static void job_add(struct shell *sh, int *pids, int n, int pgid, const char *text, struct prog *pg){
     for (int i = 0; i < 8; i++) if (!sh->jobs[i].used) {
@@ -585,14 +660,7 @@ static void job_add(struct shell *sh, int *pids, int n, int pgid, const char *te
     }
     kputs("sh: too many background jobs\n");
 }
-static void jobs_reap(struct shell *sh){
-    for (int i = 0; i < 8; i++) {
-        struct job *j = &sh->jobs[i]; if (!j->used) continue;
-        int alive = 0;
-        for (int k = 0; k < j->npids; k++) if (j->pids[k]) { int st; if (proc_wait(j->pids[k], &st, 1) > 0 || proc_by_pid(j->pids[k]) == 0) j->pids[k] = 0; else alive++; }
-        if (!alive) { kprintf("\x1b[90m[%d]  Done  %s\x1b[0m\n", j->id, j->text); job_free(j); }
-    }
-}
+static void jobs_reap(struct shell *sh){ (void)sh; }
 
 static int run_node(struct shell *sh, struct node *n, struct prog *pg);
 static int run_pipeline(struct shell *sh, struct node *p, int bg, struct prog *pg, const char *text);
@@ -628,9 +696,9 @@ static void assign_restore(struct shell *sh, struct saved *sv, int n){
 
 /* compound commands + their redirections, executed inside the shell process */
 static int run_compound_inline(struct shell *sh, struct node *c, struct prog *pg){
-    struct iov io = {{0}}; struct fobj *save[3] = {0};
+    struct iov io = {{0}}; int save[3]={-1,-1,-1};
     if (apply_redirs(sh, c->redirs, &io)) { iov_release(&io); return 1; }
-    for (int i = 0; i < 3; i++) if (io.f[i]) { save[i] = cur->proc->fd[i]; cur->proc->fd[i] = io.f[i]; }
+    for(int i=0;i<3;i++)if(io.f[i]){save[i]=fd_save(i);if(save[i]<0||api->dup2(io.f[i]->fd,i)<0){for(int j=0;j<i;j++)if(save[j]>=0)fd_restore(save[j],j);iov_release(&io);return 1;}}
     int st = 0;
     switch (c->type) {
     case N_IF: {
@@ -655,7 +723,7 @@ static int run_compound_inline(struct shell *sh, struct node *c, struct prog *pg
         vfree(&items); break; }
     case N_GROUP: st = run_node(sh, c->a, pg); break;
     }
-    for (int i = 0; i < 3; i++) if (io.f[i]) { cur->proc->fd[i] = save[i]; fo_put(io.f[i]); io.f[i] = 0; }
+    for(int i=0;i<3;i++)if(io.f[i]){fd_restore(save[i],i);fo_put(io.f[i]);io.f[i]=0;}
     return st;
 }
 
@@ -671,10 +739,10 @@ static int run_simple_inline(struct shell *sh, struct node *c, struct prog *pg, 
     if (apply_redirs(sh, c->redirs, &io)) { iov_release(&io); vfree(&av); assign_restore(sh, sv, ns); return 1; }
     const struct builtin *b = find_builtin(av.v[0]);
     if (b && b->inl && !bg) {
-        struct fobj *save[3] = {0};
-        for (int i = 0; i < 3; i++) if (io.f[i]) { save[i] = cur->proc->fd[i]; cur->proc->fd[i] = io.f[i]; }
+        int save[3]={-1,-1,-1};
+        for(int i=0;i<3;i++)if(io.f[i]){save[i]=fd_save(i);if(save[i]>=0)api->dup2(io.f[i]->fd,i);}
         st = b->fn(av.n, av.v);
-        for (int i = 0; i < 3; i++) if (io.f[i]) { cur->proc->fd[i] = save[i]; fo_put(io.f[i]); io.f[i] = 0; }
+        for(int i=0;i<3;i++)if(io.f[i]){if(save[i]>=0)fd_restore(save[i],i);fo_put(io.f[i]);io.f[i]=0;}
         vfree(&av); assign_restore(sh, sv, ns); return st;
     }
     int pid = spawn_argv(sh, av.n, av.v, &io, 0);
@@ -686,22 +754,15 @@ static int run_simple_inline(struct shell *sh, struct node *c, struct prog *pg, 
     return st;
 }
 
-static int sub_main(int argc, char **argv){            /* subshell process: argv[1] = "ptr" of the node to run */
-    (void)argc; struct shell *sh = SH(); u64 p = 0;
-    for (const char *s = argv[1]; *s; s++) p = p * 16 + (*s <= '9' ? *s - '0' : *s - 'a' + 10);
-    struct node *n = (struct node *)(uintptr_t)p;
-    int saved = sh->status; int st = run_node(sh, n, 0); sh->status = saved;   /* run_node ignores n->bg */
-    return st;
+static int sub_main(int argc,char **argv){
+    if(argc<4)return 2; struct shell local=*(struct shell*)ptr_value(argv[2]);struct shell *sh=&local;active_shell=sh;
+    struct node *n=(struct node*)ptr_value(argv[3]);int saved=sh->status;int st=run_node(sh,n,0);sh->status=saved;return st;
 }
-static int spawn_node(struct node *n, struct iov *io, int pgid){
-    char hex[20]; ksnprintf(hex, sizeof hex, "%lx", (unsigned long)(uintptr_t)n);
-    char *av[3] = { "subshell", hex, 0 };
-    struct spawn sp; memset(&sp, 0, sizeof sp);
-    sp.kfn = sub_main; sp.name = "subshell"; sp.argc = 2; sp.argv = av; sp.pgid = pgid;
-    for (int i = 0; i < 3; i++) sp.io[i] = io ? io->f[i] : 0;
-    int pid = proc_spawn(&sp);
-    if (pid < 0) { print_err("sh", "subshell", pid); return 0; }
-    return pid;
+static int spawn_node(struct node *n,struct iov *io,int pgid){
+    char shptr[20],nodeptr[20];ptr_text(shptr,sizeof shptr,SH());ptr_text(nodeptr,sizeof nodeptr,n);
+    char *av[]={"sh","--node",shptr,nodeptr,0};struct spawn sp;memset(&sp,0,sizeof sp);sp.path="/os/prog/sh";sp.name="sh";sp.argc=4;sp.argv=av;sp.pgid=pgid;
+    for(int i=0;i<3;i++)sp.io[i]=io?io->f[i]:0;int pid=proc_spawn(&sp);
+    if(pid<0){print_err("sh","subshell",pid);return 0;}return pid;
 }
 
 static int run_pipeline(struct shell *sh, struct node *p, int bg, struct prog *pg, const char *text){
@@ -739,7 +800,7 @@ static int run_pipeline(struct shell *sh, struct node *p, int bg, struct prog *p
             vfree(&av); assign_restore(sh, sv, ns);
         } else if (!apply_redirs(sh, c->redirs, &io)) pid = spawn_node(c, &io, pgid);
         iov_release(&io);
-        if (pid > 0) { if (!pgid) pgid = pid; pids[np++] = pid; }
+        if (pid > 0) { if (!pgid) { pgid = pid; if(!bg)api->set_foreground(pgid); } pids[np++] = pid; }
     }
     if (prev_r) fo_put(prev_r);
     if (!np) return 1;
@@ -799,7 +860,7 @@ static int run_text(struct shell *sh, const char *text, int *incomplete){
 static int run_script(struct shell *sh, const char *abs, int argc, char **argv){
     struct fobj *f; int e = vfs_open(abs, O_RDONLY, &f);
     if (e) { print_err("source", abs, e); return 1; }
-    u32 sz = f->vn.size; char *buf = kmalloc(sz + 1);
+    struct vnode vn; if(vfs_stat(abs,&vn)){fo_put(f);return 1;} u32 sz=vn.size; char *buf=kmalloc(sz+1);
     if (!buf) { fo_put(f); return 1; }
     long n = fo_read(f, buf, sz); fo_put(f); if (n < 0) n = 0; buf[n] = 0;
     int sargc = sh->argc; char **sargv = sh->argv; sh->argc = argc; sh->argv = argv;
@@ -825,7 +886,7 @@ static void refresh(struct shell *sh, const char *buf, int len, int oldcur, int 
 }
 static void show_prompt(struct shell *sh){
     char b[220]; int n = ksnprintf(b, sizeof b, "\x1b[%sm[pebble\x1b[0m \x1b[96m%s\x1b[%sm]\x1b[93m $ \x1b[0m",
-                                   sh->status ? "91" : "92", cur->proc->cwd, sh->status ? "91" : "92");
+                                   sh->status ? "91" : "92", SH()->cwd, sh->status ? "91" : "92");
     tw(sh, b, n);
 }
 static void hist_add(struct shell *sh, const char *l){
@@ -852,7 +913,7 @@ static int complete(struct shell *sh, char *buf, int *len, int *curp, int max){
     } else {
         size_t dl = slash ? (size_t)(slash - word) + 1 : 0;
         memcpy(dirpart, word, dl); dirpart[dl] = 0; strlcpy(prefix, word + dl, sizeof prefix);
-        char ab[128]; vfs_abspath(cur->proc->cwd, dl ? dirpart : ".", ab, sizeof ab);
+        char ab[128]; vfs_abspath(SH()->cwd, dl ? dirpart : ".", ab, sizeof ab);
         struct kdirent d; int pl = (int)strlen(prefix);
         for (int i = 0; vfs_readdir(ab, i, &d) == 0 && n < 64; i++) if (!strncmp(d.name, prefix, pl)) { ksnprintf(cand[n++], 44, "%s%s", d.name, d.type == KT_DIR ? "/" : ""); }
     }
@@ -908,36 +969,24 @@ static int readline(struct shell *sh, char *buf, int max){      /* returns lengt
     }
 }
 
-struct shell *shell_new(int term){
-    struct shell *sh = kcalloc(1, sizeof *sh); if (!sh) return 0;
-    sh->term = term;
-    env_set(sh, "PATH", "/os/prog"); env_set(sh, "HOME", "/home"); env_set(sh, "USER", "root");
-    return sh;
+static struct shell *shell_new(int term){
+    struct shell *sh=kcalloc(1,sizeof *sh);if(!sh)return 0;sh->term=term;
+    strlcpy(sh->cwd,api->getenv("PWD")?api->getenv("PWD"):"/",sizeof sh->cwd);
+    env_set(sh,"PATH","/os/prog");env_set(sh,"HOME","/home");env_set(sh,"USER","root");return sh;
 }
-int shell_kmain(int argc, char **argv){
-    (void)argc; int term = argv[1][0] - '0';
-    struct shell *sh = shell_new(term); if (!sh) return 1;
-    cur->proc->sh = sh; cur->proc->term = term;
-    term_set_title(term, "sh");
-    struct vnode vn;
-    if (!vfs_stat("/etc/profile", &vn)) { char *pa[] = { "profile", 0 }; run_script(sh, "/etc/profile", 1, pa); }
-    if (!vfs_stat("/etc/motd", &vn) && term == 0) b_cat(2, (char *[]){ "cat", "/etc/motd", 0 });
-    char *acc = kmalloc(2048), *line = kmalloc(256);
-    for (;;) {
-        jobs_reap(sh); show_prompt(sh);
-        int n = readline(sh, line, 200);
-        if (n < 0) { sh->status = 130; continue; }
-        if (!n) continue;
-        hist_add(sh, line);
-        strlcpy(acc, line, 2048);
-        for (;;) {
-            int inc = 0; sh->status = run_text(sh, acc, &inc);
-            if (!inc) break;
-            tw(sh, "\x1b[93m> \x1b[0m", 14);
-            int m = readline(sh, line, 200);
-            if (m < 0) { sh->status = 130; break; }
-            if (strlen(acc) + m + 2 >= 2048) { out(sh, "sh: input too long\n"); break; }
-            strlcpy(acc + strlen(acc), "\n", 2); strlcpy(acc + strlen(acc), line, 2048 - strlen(acc));
-        }
+int main(int argc,char **argv){
+    if(argc>1&&!strcmp(argv[1],"--builtin")){
+        if(argc<4)return 2;struct shell local=*(struct shell*)ptr_value(argv[2]);active_shell=&local;return run_argv(&local,argc-3,argv+3);
+    }
+    if(argc>1&&!strcmp(argv[1],"--node"))return sub_main(argc,argv);
+    if(argc>1&&!strcmp(argv[1],"--script")){
+        if(argc<5)return 2;struct shell local=*(struct shell*)ptr_value(argv[2]);active_shell=&local;return run_script(&local,argv[3],argc-3,argv+3);
+    }
+    int term=argc>1?atoi_(argv[1]):0;struct shell *sh=shell_new(term);if(!sh)return 1;active_shell=sh;
+    struct vnode vn;if(!vfs_stat("/etc/profile",&vn)){char *pa[]={"profile",0};run_script(sh,"/etc/profile",1,pa);}
+    if(!vfs_stat("/etc/motd",&vn)&&term==0)b_cat(2,(char *[]){"cat","/etc/motd",0});
+    char *acc=kmalloc(2048),*line=kmalloc(256);if(!acc||!line)return 1;
+    for(;;){jobs_reap(sh);show_prompt(sh);int n=readline(sh,line,200);if(n<0){sh->status=130;continue;}if(!n)continue;hist_add(sh,line);strlcpy(acc,line,2048);
+        for(;;){int inc=0;sh->status=run_text(sh,acc,&inc);if(!inc)break;tw(sh,"\x1b[93m> \x1b[0m",14);int m=readline(sh,line,200);if(m<0){sh->status=130;break;}if(strlen(acc)+m+2>=2048){out(sh,"sh: input too long\n");break;}strlcpy(acc+strlen(acc),"\n",2);strlcpy(acc+strlen(acc),line,2048-strlen(acc));}
     }
 }

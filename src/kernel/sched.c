@@ -177,8 +177,8 @@ int proc_spawn(const struct spawn *sp){
     u8 *img = 0; size_t isz = 0; u64 entry = 0;
     if (sp->path) { int r = arch_elf_load(sp->path, &img, &isz, &entry); if (r) return r; }
     memset(p, 0, sizeof *p);
-    p->pid = next_pid++; p->ppid = par->pid; p->pgid = sp->pgid ? sp->pgid : p->pid;
-    p->term = par->term; p->sh = par->sh; p->image = img; p->image_sz = isz; p->entry = entry; p->kfn = sp->kfn;
+    p->pid = next_pid++; p->ppid = par->pid; p->pgid = sp->pgid ? sp->pgid : p->pid; p->spawn_pgid = sp->pgid;
+    p->term = par->term; p->image = img; p->image_sz = isz; p->entry = entry; p->kfn = sp->kfn;
     strlcpy(p->cwd, par->cwd, sizeof p->cwd); strlcpy(p->name, sp->name, sizeof p->name);
     p->start_ticks = clock_counter(); p->argc = sp->argc;
     size_t need = (size_t)(sp->argc + 1) * sizeof(char *);
@@ -188,6 +188,7 @@ int proc_spawn(const struct spawn *sp){
     for (int i = 0; i < sp->argc; i++) { p->argv[i] = s; size_t l = strlen(sp->argv[i]) + 1; memcpy(s, sp->argv[i], l); s += l; }
     p->argv[sp->argc] = 0;
     for (int i = 0; i < 3; i++) { struct fobj *f = sp->io[i] ? sp->io[i] : par->fd[i]; if (f) p->fd[i] = fo_ref(f); }
+    if (p->fd[0] && p->fd[0]->type == F_TTY) p->term = p->fd[0]->term;
     p->state = P_RUN; if (idx > hi_proc) hi_proc = idx;
     if (!task_new(p, sp->path ? api_proc_main : kproc_main, p, sp->path != 0, sp->name)) {
         p->ppid = 0; p->nthreads = 0; proc_finish(p, 1); return E_NOSPC;

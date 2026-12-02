@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define KAPI_VERSION 2
+#define KAPI_VERSION 3
 #define O_RDONLY 0
 #define O_WRONLY 1
 #define O_CREAT  0x40
@@ -78,5 +78,7 @@ struct kapi {
     void   (*sem_wait)(volatile int *s);
     void   (*sem_post)(volatile int *s);
     const char *(*strerror)(int e);
+    int    (*chdir)(const char *path);
+    void   (*set_foreground)(int pid);
 };
 #endif

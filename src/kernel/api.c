@@ -26,7 +26,7 @@ static int  w_stat(const char *p, struct kstat *st){
 static int  w_mkdir(const char *p){ ENTER; char a[128]; int r = abs_(p, a); if (!r) r = vfs_mkdir(a); LEAVE; return r; }
 static int  w_unlink(const char *p){ ENTER; char a[128]; int r = abs_(p, a); if (!r) r = vfs_unlink(a); LEAVE; return r; }
 static int  w_abspath(const char *p, char *o, size_t n){ ENTER; int r = vfs_abspath(cur->proc->cwd, p, o, n); LEAVE; return r; }
-static const char *w_getenv(const char *n){ ENTER; const char *r = env_get(n); LEAVE; return r; }
+static const char *w_getenv(const char *n){ if(!strcmp(n,"PWD"))return cur->proc->cwd; if(!strcmp(n,"USER"))return "root"; if(!strcmp(n,"HOME"))return "/home"; return 0; }
 static void *w_malloc(size_t n){ ENTER; void *r = kmalloc(n); LEAVE; return r; }
 static void  w_free(void *p){ ENTER; kfree(p); LEAVE; }
 static void *w_realloc(void *p, size_t n){ ENTER; void *r = krealloc(p, n); LEAVE; return r; }
@@ -44,7 +44,7 @@ static int  w_spawn(const char *path, char **argv, int f0, int f1, int f2){
     ENTER; char a[128]; int r = abs_(path, a);
     if (!r) {
         int argc = 0; while (argv && argv[argc]) argc++;
-        struct spawn sp = { .path = a, .name = "", .argc = argc, .argv = argv };
+        struct spawn sp = { .path = a, .name = "", .argc = argc, .argv = argv, .pgid = cur->proc->spawn_pgid };
         const char *nm = argv && argv[0] ? argv[0] : path; const char *b = nm; for (const char *q = nm; *q; q++) if (*q == '/') b = q + 1;
         sp.name = b;
         int fds[3] = { f0, f1, f2 };
@@ -62,12 +62,20 @@ static void w_texit(void){ interrupts_disable(); thread_exit(); }
 static void w_semw(volatile int *s){ ENTER; sem_wait(s); LEAVE; }
 static void w_semp(volatile int *s){ ENTER; sem_post(s); LEAVE; }
 static const char *w_strerr(int e){ return kstrerror(e); }
+static int w_chdir(const char *p){
+    ENTER; char a[128]; struct vnode vn; int r = abs_(p, a);
+    if (!r) r = vfs_stat(a, &vn);
+    if (!r && vn.type != KT_DIR) r = E_NOTDIR;
+    if (!r) strlcpy(cur->proc->cwd, a, sizeof cur->proc->cwd);
+    LEAVE; return r;
+}
+static void w_set_foreground(int pid){ ENTER; cur->proc->spawn_pgid=pid; if(pid>0){struct proc *p=proc_by_pid(pid);if(p)p->spawn_pgid=p->pgid;} term_set_fg(cur->proc->term,pid); LEAVE; }
 
 const struct kapi kapi_table = {
     KAPI_VERSION, w_putc, w_puts, w_printf, w_read, w_write, w_open, w_close, w_dup2, w_pipe,
     w_readdir, w_stat, w_mkdir, w_unlink, w_abspath, w_getenv, w_malloc, w_free, w_realloc,
     w_getkey, w_pollkey, w_tty_size, w_ms, w_clock_ticks, w_clock_khz, w_sleep, w_yield,
-    w_getpid, w_gettid, w_spawn, w_wait, w_kill, w_exit, w_tcreate, w_tjoin, w_texit, w_semw, w_semp, w_strerr
+    w_getpid, w_gettid, w_spawn, w_wait, w_kill, w_exit, w_tcreate, w_tjoin, w_texit, w_semw, w_semp, w_strerr, w_chdir, w_set_foreground
 };
 
 /* first thing a program's main thread runs (user=1 => IF=1) */
