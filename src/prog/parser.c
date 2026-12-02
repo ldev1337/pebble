@@ -1,8 +1,4 @@
 #include "parser.h"
-#define strcmp u_strcmp
-#define strlen u_strlen
-static inline int parser_memcmp(const void *a,const void *b,size_t n){const unsigned char *x=a,*y=b;for(;n;n--,x++,y++)if(*x!=*y)return *x-*y;return 0;}
-#define memcmp parser_memcmp
 enum { T_EOF, T_NL, T_WORD, T_OP };
 struct tok { int k; const char *s; int len; char op[3]; int fdpre; };
 struct ps { const char *p; struct arena *ar; const char *err; int incomplete, oom; struct tok la; int have; };

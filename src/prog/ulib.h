@@ -10,17 +10,22 @@ extern const struct kapi *k;
 int main(int argc, char **argv);
 void *memset(void *d, int c, size_t n);
 void *memcpy(void *d, const void *s, size_t n);
-static inline size_t u_strlen(const char *s){ size_t n = 0; while (s[n]) n++; return n; }
-static inline int u_strcmp(const char *a, const char *b){ while (*a && *a == *b) { a++; b++; } return (unsigned char)*a - (unsigned char)*b; }
+static inline void *memmove(void *d, const void *s, size_t n){ unsigned char *a = d; const unsigned char *b = s; if ((uintptr_t)a < (uintptr_t)b) while (n--) *a++ = *b++; else { a += n; b += n; while (n--) *--a = *--b; } return d; }
+static inline int memcmp(const void *a, const void *b, size_t n){ const unsigned char *x = a, *y = b; for (; n; n--, x++, y++) if (*x != *y) return (int)*x - (int)*y; return 0; }
+static inline size_t strlen(const char *s){ size_t n = 0; while (s[n]) n++; return n; }
+static inline int strcmp(const char *a, const char *b){ while (*a && *a == *b) { a++; b++; } return (unsigned char)*a - (unsigned char)*b; }
+static inline int strncmp(const char *a, const char *b, size_t n){ for (; n; n--, a++, b++) { if (*a != *b) return (unsigned char)*a - (unsigned char)*b; if (!*a) break; } return 0; }
+static inline char *strchr(const char *s, int c){ for (;; s++) { if (*s == (char)c) return (char *)s; if (!*s) return 0; } }
+static inline size_t strlcpy(char *d, const char *s, size_t n){ size_t len = strlen(s); if (n) { size_t count = len >= n ? n - 1 : len; memcpy(d, s, count); d[count] = 0; } return len; }
 static inline int u_atoi(const char *s){ int n = 0, neg = 0; if (*s == '-') { neg = 1; s++; } while (*s >= '0' && *s <= '9') n = n * 10 + (*s++ - '0'); return neg ? -n : n; }
 static inline unsigned long u_atoul(const char *s, int base){
     unsigned long n = 0; if (base == 16 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
     for (;; s++) { int d = *s >= '0' && *s <= '9' ? *s - '0' : *s >= 'a' && *s <= 'f' ? *s - 'a' + 10 : *s >= 'A' && *s <= 'F' ? *s - 'A' + 10 : 99; if (d >= base) break; n = n * base + d; }
     return n;
 }
-static inline const char *u_strstr(const char *h, const char *n){
-    size_t nl = u_strlen(n); if (!nl) return h;
-    for (; *h; h++) { size_t i = 0; while (i < nl && h[i] == n[i]) i++; if (i == nl) return h; if (!h[i]) return 0; }
+static inline char *strstr(const char *h, const char *n){
+    size_t nl = strlen(n); if (!nl) return (char *)h;
+    for (; *h; h++) { size_t i = 0; while (i < nl && h[i] == n[i]) i++; if (i == nl) return (char *)h; if (!h[i]) return 0; }
     return 0;
 }
 /* read a whole file (or an fd to EOF) into a malloc'd, NUL-terminated buffer */

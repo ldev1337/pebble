@@ -5,25 +5,13 @@
 #undef puts
 #undef putchar
 #define api k
-static inline int sh_strncmp(const char *a,const char *b,size_t n){for(;n;n--,a++,b++){if(*a!=*b)return (unsigned char)*a-(unsigned char)*b;if(!*a)break;}return 0;}
-static inline int sh_memcmp(const void *a,const void *b,size_t n){const unsigned char *x=a,*y=b;for(;n;n--,x++,y++)if(*x!=*y)return *x-*y;return 0;}
-static inline void *sh_memmove(void *d,const void *s,size_t n){unsigned char *a=d;const unsigned char *b=s;if(a<b)while(n--)*a++=*b++;else{a+=n;b+=n;while(n--)*--a=*--b;}return d;}
-static inline char *sh_strchr(const char *s,int c){for(;;s++){if(*s==(char)c)return (char*)s;if(!*s)return 0;}}
-static inline size_t sh_strlcpy(char *d,const char *s,size_t n){size_t l=u_strlen(s);if(n){size_t c=l>=n?n-1:l;memcpy(d,s,c);d[c]=0;}return l;}
 static inline int sh_snprintf(char *b,size_t n,const char *f,...){
     va_list ap;va_start(ap,f);size_t o=0;
 #define SH_PUT(c) do{if(o+1<n)b[o]=(c);o++;}while(0)
-    for(;*f;f++){if(*f!='%'){SH_PUT(*f);continue;}f++;int left=0,zero=0,width=0,prec=-1,lng=0;for(;;f++){if(*f=='-')left=1;else if(*f=='0')zero=1;else break;}if(*f=='*'){width=va_arg(ap,int);f++;}else while(*f>='0'&&*f<='9')width=width*10+(*f++-'0');if(*f=='.'){f++;prec=0;if(*f=='*'){prec=va_arg(ap,int);f++;}else while(*f>='0'&&*f<='9')prec=prec*10+(*f++-'0');}while(*f=='l'||*f=='z'||*f=='h'){if(*f!='h')lng++;f++;}char tmp[32];const char *v=tmp;int len=0;char sign=0,pfx=0;switch(*f){case 'c':tmp[0]=(char)va_arg(ap,int);len=1;break;case 's':v=va_arg(ap,const char*);if(!v)v="(null)";len=(int)u_strlen(v);if(prec>=0&&len>prec)len=prec;break;case 'd':case 'i':case 'u':case 'x':case 'X':case 'p':{unsigned long long x;int base=10,up=*f=='X';if(*f=='d'||*f=='i'){long long z=lng?va_arg(ap,long long):va_arg(ap,int);if(z<0){sign='-';x=(unsigned long long)-z;}else x=z;}else if(*f=='p'){x=(uintptr_t)va_arg(ap,void*);base=16;pfx=1;}else{x=lng?va_arg(ap,unsigned long long):va_arg(ap,unsigned int);if(*f!='u')base=16;}char r[24];int j=0;do{int d=x%base;r[j++]=d<10?'0'+d:(up?'A':'a')+d-10;x/=base;}while(x);while(j)tmp[len++]=r[--j];break;}case '%':tmp[0]='%';len=1;break;default:SH_PUT('%');if(*f)SH_PUT(*f);else f--;continue;}int pad=width-len-(sign?1:0)-(pfx?2:0);if(pad<0)pad=0;if(!left&&!zero)while(pad--)SH_PUT(' ');if(sign)SH_PUT(sign);if(pfx){SH_PUT('0');SH_PUT('x');}if(!left&&zero)while(pad--)SH_PUT('0');for(int j=0;j<len;j++)SH_PUT(v[j]);if(left)while(pad--)SH_PUT(' ');}
+    for(;*f;f++){if(*f!='%'){SH_PUT(*f);continue;}f++;int left=0,zero=0,width=0,prec=-1,lng=0;for(;;f++){if(*f=='-')left=1;else if(*f=='0')zero=1;else break;}if(*f=='*'){width=va_arg(ap,int);f++;}else while(*f>='0'&&*f<='9')width=width*10+(*f++-'0');if(*f=='.'){f++;prec=0;if(*f=='*'){prec=va_arg(ap,int);f++;}else while(*f>='0'&&*f<='9')prec=prec*10+(*f++-'0');}while(*f=='l'||*f=='z'||*f=='h'){if(*f!='h')lng++;f++;}char tmp[32];const char *v=tmp;int len=0;char sign=0,pfx=0;switch(*f){case 'c':tmp[0]=(char)va_arg(ap,int);len=1;break;case 's':v=va_arg(ap,const char*);if(!v)v="(null)";len=(int)strlen(v);if(prec>=0&&len>prec)len=prec;break;case 'd':case 'i':case 'u':case 'x':case 'X':case 'p':{unsigned long long x;int base=10,up=*f=='X';if(*f=='d'||*f=='i'){long long z=lng?va_arg(ap,long long):va_arg(ap,int);if(z<0){sign='-';x=(unsigned long long)-z;}else x=z;}else if(*f=='p'){x=(uintptr_t)va_arg(ap,void*);base=16;pfx=1;}else{x=lng?va_arg(ap,unsigned long long):va_arg(ap,unsigned int);if(*f!='u')base=16;}char r[24];int j=0;do{int d=x%base;r[j++]=d<10?'0'+d:(up?'A':'a')+d-10;x/=base;}while(x);while(j)tmp[len++]=r[--j];break;}case '%':tmp[0]='%';len=1;break;default:SH_PUT('%');if(*f)SH_PUT(*f);else f--;continue;}int pad=width-len-(sign?1:0)-(pfx?2:0);if(pad<0)pad=0;if(!left&&!zero)while(pad--)SH_PUT(' ');if(sign)SH_PUT(sign);if(pfx){SH_PUT('0');SH_PUT('x');}if(!left&&zero)while(pad--)SH_PUT('0');for(int j=0;j<len;j++)SH_PUT(v[j]);if(left)while(pad--)SH_PUT(' ');}
     if(n)b[o<n?o:n-1]=0;va_end(ap);return (int)o;
 #undef SH_PUT
 }
-#define strlen u_strlen
-#define strcmp u_strcmp
-#define strncmp sh_strncmp
-#define memcmp sh_memcmp
-#define memmove sh_memmove
-#define strchr sh_strchr
-#define strlcpy sh_strlcpy
 #define ksnprintf sh_snprintf
 typedef uint64_t u64;
 typedef uint32_t u32;

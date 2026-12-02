@@ -23,11 +23,11 @@ static void snapshot(void){
 }
 static unsigned long field(const char *path, const char *key){
     char *b = u_slurp(path, 0); unsigned long v = 0; if (!b) return 0;
-    char *p = b, *l; while ((l = u_nextline(&p))) { char *q = l; char *kn = u_tok(&q); if (kn && !u_strcmp(kn, key)) { char *x = u_tok(&q); if (x) v = u_atoul(x, 10); break; } }
+    char *p = b, *l; while ((l = u_nextline(&p))) { char *q = l; char *kn = u_tok(&q); if (kn && !strcmp(kn, key)) { char *x = u_tok(&q); if (x) v = u_atoul(x, 10); break; } }
     k->free(b); return v;
 }
 int main(int argc, char **argv){
-    int iters = -1; if (argc > 2 && !u_strcmp(argv[1], "-n")) iters = u_atoi(argv[2]);
+    int iters = -1; if (argc > 2 && !strcmp(argv[1], "-n")) iters = u_atoi(argv[2]);
     snapshot(); tsc_prev = tsc_now;
     int w, h; printf(ESC "[?25l" CLS);
     for (int it = 0; iters < 0 || it < iters; it++) {

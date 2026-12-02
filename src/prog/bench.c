@@ -103,12 +103,12 @@ static void b_stress(void){
     for (int i = 0; i < N; i++) { snm(nm, i); k->unlink(nm); }
 }
 int main(int argc, char **argv){
-    if (argc > 1 && !u_strcmp(argv[1], "--noop")) return 0;
+    if (argc > 1 && !strcmp(argv[1], "--noop")) return 0;
     khz = k->clock_khz();
     struct { const char *n; void (*f)(void); } t[] = { {"cpu", b_cpu}, {"mem", b_mem}, {"alloc", b_alloc}, {"call", b_call}, {"ctx", b_ctx}, {"pipe", b_pipe}, {"disk", b_disk}, {"fs", b_fs}, {"spawn", b_spawn}, {"stress", b_stress}};
     printf(ESC "[93mPebble bench" ESC "[0m   tsc %lu MHz\n", khz / 1000);
     for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
-        int run = argc < 2; for (int a = 1; a < argc; a++) if (!u_strcmp(argv[a], t[i].n)) run = 1;
+        int run = argc < 2; for (int a = 1; a < argc; a++) if (!strcmp(argv[a], t[i].n)) run = 1;
         if (run) t[i].f();
     }
     return 0;
