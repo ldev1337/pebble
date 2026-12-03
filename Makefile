@@ -24,6 +24,11 @@ PLIBOBJ := $(patsubst src/arch/x86_64/lib/%.c,$(B)/lib/%.o,$(PLIBSRC))
 PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
            peek poke crash tdemo spin bench edit tetris life sh
 PBIN    := $(addprefix $(B)/prog/,$(PROGS))
+# user stack size per program (bytes); omitted = kernel floor (8 KiB). Stored in PT_GNU_STACK, read by the ELF loader.
+STK_sh := 32768
+STK_cp := 12288
+STK_mv := 12288
+stk     = $(if $(STK_$(1)),-z stack-size=$(STK_$(1)))
 
 all: $(B)/pebble.img
 
@@ -54,9 +59,9 @@ $(B)/prog/%.o: src/prog/%.c src/prog/ulib.h include/kapi.h | $(B)/prog
 $(B)/lib/%.o: src/arch/x86_64/lib/%.c src/prog/ulib.h include/kapi.h | $(B)/lib
 	$(CC) $(PCFLAGS) -include src/prog/ulib.h -c $< -o $@
 $(B)/prog/sh: $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
-	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -o $@ $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ)
+	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) $(call stk,sh) -T linker/prog.ld -o $@ $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ)
 $(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
-	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -o $@ $< $(B)/prog/start.o $(PLIBOBJ)
+	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) $(call stk,$*) -T linker/prog.ld -o $@ $< $(B)/prog/start.o $(PLIBOBJ)
 
 $(B)/mkimage: tools/mkimage.c include/slab.h | $(B)
 	$(HOSTCC) -O2 -Wall -o $@ $<

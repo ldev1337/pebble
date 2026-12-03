@@ -132,7 +132,7 @@ static void task_boot(void){ reap(); if (cur->user) interrupts_enable(); cur->fn
 static struct task *task_new(struct proc *p, void (*fn)(void *), void *arg, int user, const char *name, int *err){
     if (next_tid > INT32_MAX) { *err = E_NOSPC; return 0; }
     struct task *t = task_slot(); if (!t) { *err = E_NOMEM; return 0; }
-    size_t sz = user ? STACK_USER : STACK_KERN;
+    size_t sz = user ? p->stack : STACK_KERN;
     u8 *stk = kmalloc(sz); if (!stk) { *err = E_NOMEM; return 0; }
     memset(t, 0, sizeof *t);
     t->tid = (int)next_tid++; t->user = user; t->stack = stk; t->fn = fn; t->arg = arg;
@@ -200,11 +200,11 @@ int proc_spawn(const struct spawn *sp){
     struct proc *par = cur->proc;
     if (next_pid > INT32_MAX) return E_NOSPC;
     struct proc *p = proc_slot(); if (!p) return E_NOMEM;
-    u8 *img = 0; size_t isz = 0; u64 entry = 0;
-    if (sp->path) { int r = arch_elf_load(sp->path, &img, &isz, &entry); if (r) return r; }
+    u8 *img = 0; size_t stk = 0; u64 entry = 0;
+    if (sp->path) { int r = arch_elf_load(sp->path, &img, &stk, &entry); if (r) return r; }
     memset(p, 0, sizeof *p);
     p->pid = (int)next_pid++; p->ppid = par->pid; p->pgid = sp->pgid ? sp->pgid : p->pid; p->spawn_pgid = sp->pgid;
-    p->term = par->term; p->image = img; p->entry = entry; p->kfn = sp->kfn;
+    p->term = par->term; p->image = img; p->entry = entry; p->stack = stk < STACK_MIN ? STACK_MIN : (stk + 15) & ~15UL; p->kfn = sp->kfn;
     strlcpy(p->cwd, par->cwd, sizeof p->cwd); strlcpy(p->name, sp->name, sizeof p->name);
     p->start_ticks = clock_counter(); p->argc = sp->argc;
     size_t need = (size_t)(sp->argc + 1) * sizeof(char *);

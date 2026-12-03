@@ -10,7 +10,7 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 /* heap capacity for stacks, process images, and buffers */
 #define HEAP_SIZE   (60UL << 20)
 #define NFD   16
-#define STACK_USER (64 * 1024)
+#define STACK_MIN  (4 * 1024)    /* floor for user stacks; programs may ask for more via PT_GNU_STACK */
 #define STACK_KERN (32 * 1024)
 
 u64 irq_save(void);
@@ -159,7 +159,7 @@ struct task {
 struct proc {
     int pid, ppid, pgid, spawn_pgid, state, status, term, nthreads, argc;
     char name[24], cwd[128];
-    u8 *image; u64 entry;
+    u8 *image; u64 entry; size_t stack;
     int (*kfn)(int, char **);
     char **argv; void *argblk;
     struct fobj *fd[NFD];
@@ -197,7 +197,7 @@ int  sched_load(void);                           /* % busy since last call */
 struct proc *proc_by_pid(int pid);
 
 /* elf.c */
-int arch_elf_load(const char *abs, u8 **image, size_t *sz, u64 *entry);
+int arch_elf_load(const char *abs, u8 **image, size_t *stack, u64 *entry);   /* stack = PT_GNU_STACK size, 0 if absent */
 
 /* procfs.c */
 void procfs_note_crash(const char *s);

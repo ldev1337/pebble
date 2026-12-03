@@ -10,9 +10,10 @@ typedef struct { u64 off, info; long add; } Elf64_Rela;
 typedef struct { long tag; u64 val; } Elf64_Dyn;
 #define PT_LOAD 1
 #define PT_DYNAMIC 2
+#define PT_GNU_STACK 0x6474e551
 #define IMG_MAX (4u << 20)
 
-int arch_elf_load(const char *abs, u8 **image, size_t *sz, u64 *entry){
+int arch_elf_load(const char *abs, u8 **image, size_t *stack, u64 *entry){
     struct vnode vn; int r = vfs_stat(abs, &vn);
     if (r) return r;
     if (vn.type != KT_FILE) return E_NOEXEC;
@@ -26,6 +27,7 @@ int arch_elf_load(const char *abs, u8 **image, size_t *sz, u64 *entry){
     u64 lo = ~0ULL, hi = 0; int dyn = -1;
     for (int i = 0; i < eh.phnum; i++) {                            /* validate everything before touching memory */
         if (ph[i].type == PT_DYNAMIC) dyn = i;
+        if (ph[i].type == PT_GNU_STACK) { if (ph[i].memsz > IMG_MAX) return E_NOEXEC; *stack = (size_t)ph[i].memsz; }
         if (ph[i].type != PT_LOAD) continue;
         if (ph[i].filesz > ph[i].memsz || ph[i].memsz > IMG_MAX || ph[i].vaddr > IMG_MAX) return E_NOEXEC;
         if (ph[i].offset > vn.size || ph[i].filesz > vn.size - ph[i].offset) return E_NOEXEC;
@@ -54,6 +56,6 @@ int arch_elf_load(const char *abs, u8 **image, size_t *sz, u64 *entry){
             *(u64 *)(base + rl->off) = (u64)(uintptr_t)base + (u64)rl->add;
         }
     }
-    *image = raw; *sz = span + 4096; *entry = (u64)(uintptr_t)base + eh.entry;
+    *image = raw; *entry = (u64)(uintptr_t)base + eh.entry;
     return 0;
 }
