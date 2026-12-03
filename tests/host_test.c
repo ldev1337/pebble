@@ -54,7 +54,42 @@ void console_write(const char *b, size_t n){          /* strip ANSI CSI for read
     }
 }
 static volatile int done;
+static volatile int thread_gate, proc_gate;
 extern u16 hostvga[80 * 25];
+static void growth_thread(void *arg){ (void)arg; sem_wait(&thread_gate); }
+static void empty_thread(void *arg){ (void)arg; }
+static int growth_proc(int argc, char **argv){ (void)argc; (void)argv; sem_wait(&proc_gate); return 0; }
+static int record_count(const char *path, int headers){
+    size_t n = 0; char *b = proc_ops.snapshot(path, &n); if (!b) return -1;
+    int lines = 0; for (size_t i = 0; i < n; i++) if (b[i] == '\n') lines++;
+    kfree(b); return lines - headers;
+}
+static int test_scheduler_growth(void){
+    int tids[55]; thread_gate = 0;
+    for (int i = 0; i < 55; i++) if ((tids[i] = thread_create(growth_thread, 0)) < 0) return 2;
+    for (int i = 0; i < 55; i++) schedule();
+    if (tids[54] <= 48 || record_count("/tasks", 2) < 57) return 3;
+    for (int i = 0; i < 55; i++) sem_post(&thread_gate);
+    for (int i = 0; i < 55; i++) if (thread_join(tids[i]) != 0) return 4;
+    int pids[26]; proc_gate = 0;
+    for (int i = 0; i < 26; i++) {
+        struct spawn sp; memset(&sp, 0, sizeof sp); sp.kfn = growth_proc; sp.name = "growth";
+        if ((pids[i] = proc_spawn(&sp)) < 0) return 5;
+    }
+    for (int i = 0; i < 26; i++) schedule();
+    if (pids[25] <= 24 || record_count("/procs", 1) < 28) return 6;
+    for (int i = 0; i < 26; i++) sem_post(&proc_gate);
+    for (int i = 0; i < 26; i++) if (proc_wait(pids[i], 0, 0) != pids[i]) return 7;
+    void *hold[1024]; size_t held = 0;
+    while (held < 1024 && (hold[held] = kmalloc(64 * 1024))) held++;
+    while (held < 1024 && (hold[held] = kmalloc(STACK_KERN))) held++;
+    if (!held) return 8;
+    if (thread_create(empty_thread, 0) != E_NOMEM) { while (held) kfree(hold[--held]); return 9; }
+    while (held) kfree(hold[--held]);
+    int tid = thread_create(empty_thread, 0); if (tid < 0) return 10;
+    schedule(); if (thread_join(tid) != 0) return 11;
+    return 1;
+}
 static int test_mem_primitives(void){
     unsigned char src[] = {0x00, 0x7f, 0x80, 0xff};
     unsigned char dst[sizeof src];
@@ -97,6 +132,9 @@ static void feed_or_screen(const char *c){
 }
 static int driver(int argc, char **argv){
     (void)argc; (void)argv;
+    int growth = test_scheduler_growth();
+    if (growth != 1) { printf("scheduler growth failed (%d)\n", growth); done = 1; return 1; }
+    printf("scheduler growth ok\n");
     char *av[] = { "sh", "0", 0 };
     struct spawn sp = { .path = "/os/prog/sh", .name = "sh", .argc = 2, .argv = av };
     int shell = proc_spawn(&sp);

@@ -3,22 +3,23 @@
 #define MAXT 48
 struct row { int tid, pid; char st; unsigned long cy, prev; char name[16]; };
 static struct row rows[MAXT]; static int nrows;
-static unsigned long tsc_now, tsc_prev, khz;
-static unsigned long prevcy[MAXT];
+static struct row old_rows[MAXT]; static int old_nrows;
+static unsigned long tsc_now, tsc_prev;
 
 static void snapshot(void){
     char *b = slurp("/proc/tasks", 0); if (!b) return;
+    memcpy(old_rows, rows, nrows * sizeof *rows); old_nrows = nrows;
     char *p = b, *l; l = nextline(&p);
-    { char *q = l; tok(&q); tsc_now = atoul(tok(&q), 10); tok(&q); khz = atoul(tok(&q), 10); }
+    { char *q = l; tok(&q); tsc_now = atoul(tok(&q), 10); }
     nextline(&p);                                            /* header */
     nrows = 0;
     while ((l = nextline(&p)) && nrows < MAXT) {
         char *q = l; struct row *r = &rows[nrows++];
         r->tid = atoi(tok(&q)); r->pid = atoi(tok(&q)); r->st = *tok(&q); r->cy = atoul(tok(&q), 10);
         char *nm = tok(&q); int i = 0; while (nm && nm[i] && i < 15) { r->name[i] = nm[i]; i++; } r->name[i] = 0;
-        r->prev = r->tid < MAXT ? prevcy[r->tid] : 0;
+        r->prev = 0;
+        for (int i = 0; i < old_nrows; i++) if (old_rows[i].tid == r->tid) { r->prev = old_rows[i].cy; break; }
     }
-    for (int i = 0; i < nrows; i++) if (rows[i].tid < MAXT) prevcy[rows[i].tid] = rows[i].cy;
     k->free(b);
 }
 static unsigned long field(const char *path, const char *key){
@@ -35,8 +36,8 @@ int main(int argc, char **argv){
         snapshot();
         unsigned long dt = tsc_now - tsc_prev; tsc_prev = tsc_now; if (!dt) dt = 1;
         k->tty_size(&w, &h);
-        unsigned long idle = 0, total = 0;
-        for (int i = 0; i < nrows; i++) { unsigned long d = rows[i].cy - rows[i].prev; if (rows[i].tid == 0) idle = d; total += d; }
+        unsigned long idle = 0;
+        for (int i = 0; i < nrows; i++) if (rows[i].tid == 0) idle = rows[i].cy - rows[i].prev;
         unsigned long mu = field("/proc/mem", "heap_used"), mt = field("/proc/mem", "heap_total"), cs = field("/proc/cpu", "ctx_switches");
         int busy = (int)(100 - idle * 100 / dt); if (busy < 0) busy = 0;
         printf(ESC "[H" ESC "[7m top - cpu %3d%%  heap %lu/%lu KiB  ctxsw %lu  tasks %d  (q quits)" ESC "[K" ESC "[0m\n", busy, mu >> 10, mt >> 10, cs, nrows);

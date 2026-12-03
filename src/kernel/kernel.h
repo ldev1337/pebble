@@ -9,8 +9,6 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 
 /* heap capacity for stacks, process images, and buffers */
 #define HEAP_SIZE   (60UL << 20)
-#define NTASK 48
-#define NPROC 24
 #define NFD   16
 #define STACK_USER (64 * 1024)
 #define STACK_KERN (32 * 1024)
@@ -158,7 +156,9 @@ enum { P_FREE, P_RUN, P_ZOMBIE };
 struct proc;
 struct task {
     int tid, state, user, exit_code;
-    uintptr_t saved_sp; u8 *stack; size_t stack_sz;
+    int queued; struct task *rq_next; struct task *joiner;
+    struct proc *wait_proc;
+    uintptr_t saved_sp; u8 *stack;
     u64 wake_ticks; const void *chan;
     u64 cycles;
     void (*fn)(void *); void *arg;
@@ -171,6 +171,7 @@ struct proc {
     int (*kfn)(int, char **);
     char **argv; void *argblk;
     struct fobj *fd[NFD];
+    struct task *waiter;
     u64 start_ticks;
 };
 struct spawn {
@@ -180,8 +181,8 @@ struct spawn {
     struct fobj *io[3];                          /* NULL = inherit */
     int pgid;                                    /* 0 = own group */
 };
-extern struct task tasks[NTASK];
-extern struct proc procs[NPROC];
+extern struct task **tasks; extern size_t task_cap;
+extern struct proc **procs; extern size_t proc_cap;
 extern struct task *cur;
 extern u64 clock_khz, boot_ticks, ctx_switches, sys_calls;
 void sched_init(void);

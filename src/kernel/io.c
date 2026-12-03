@@ -105,7 +105,7 @@ int io_pipe(int fds[2]){
     return 0;
 }
 void io_init(void){
-    for (int i = 0; i < 3; i++) { struct fobj *f = fo_new(F_TTY); f->term = 0; procs[0].fd[i] = f; }
+    for (int i = 0; i < 3; i++) { struct fobj *f = fo_new(F_TTY); f->term = 0; procs[0]->fd[i] = f; }
 }
 void kputc(int c){ char ch = (char)c; if (cur->proc->fd[1]) fo_write(cur->proc->fd[1], &ch, 1); }
 void kputs(const char *s){ if (cur->proc->fd[1]) fo_write(cur->proc->fd[1], s, strlen(s)); }

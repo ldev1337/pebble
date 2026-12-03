@@ -128,7 +128,7 @@ static void draw_hdr(int i){
         size_t u, f, bl; heap_stats(&u, &f, &bl);
         u64 up = uptime_ms() / 1000;
         int load = sched_load();
-        int live = 0; for (int k = 0; k < NPROC; k++) if (procs[k].state == P_RUN) live++;
+        int live = 0; for (size_t k = 0; k < proc_cap; k++) if (procs[k] && procs[k]->state == P_RUN) live++;
         ksnprintf(b + n, sizeof b - n, " cpu %3d%%  mem %luK/%luM  up %02lu:%02lu:%02lu  procs %d ",
                   load, (unsigned long)(u >> 10), (unsigned long)((u + f) >> 20),
                   (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60), live);

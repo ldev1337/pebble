@@ -3,6 +3,7 @@
 B=${1:-build}; fail=0
 ck(){ f=$1; shift; if grep -qF -- "$1" "$B/$f"; then echo "  ok    $2"; else echo "  FAIL  $2   (expected: $1)"; fail=1; fi; }
 echo "checks:"
+ck t1.log "scheduler growth ok" "growable scheduler tables + OOM recovery"
 ck t1.log "Hello from a position-independent ELF64 program" "PIE ELF loads and runs"
 ck t1.log "counter = 3000" "threads + semaphores (mutual exclusion)"
 ck t1.log "nested 42" "command substitution + arithmetic"

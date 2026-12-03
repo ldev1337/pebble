@@ -20,9 +20,12 @@ static int p_readdir(struct mount *m, const char *rel, int idx, struct kdirent *
 static const char stch[] = "?RSBZ";
 
 static char *p_snapshot(const char *rel, size_t *len){
-    size_t cap = 8192; char *b = kmalloc(cap); if (!b) return 0;
+    size_t cap = 8192;
+    if (!strcmp(rel + 1, "tasks")) { if (task_cap > ((size_t)-1 - 128) / 80) return 0; cap = 128 + task_cap * 80; }
+    if (!strcmp(rel + 1, "procs")) { if (proc_cap > ((size_t)-1 - 128) / 112) return 0; cap = 128 + proc_cap * 112; }
+    char *b = kmalloc(cap); if (!b) return 0;
     size_t o = 0; const char *nm = rel + 1;
-#define OUT(...) do { if (o < cap) o += ksnprintf(b + o, cap - o, __VA_ARGS__); } while (0)
+#define OUT(...) do { if (o < cap) { int z = ksnprintf(b + o, cap - o, __VA_ARGS__); o = z >= (int)(cap - o) ? cap - 1 : o + (size_t)z; } } while (0)
     if (!strcmp(nm, "version")) OUT("Pebble 0.2 (preemptive, single core)\n");
     else if (!strcmp(nm, "uptime")) { u64 ms = uptime_ms(); OUT("%lu.%03lu\n", (unsigned long)(ms / 1000), (unsigned long)(ms % 1000)); }
     else if (!strcmp(nm, "cpu")) {
@@ -36,15 +39,15 @@ static char *p_snapshot(const char *rel, size_t *len){
     } else if (!strcmp(nm, "tasks")) {
         OUT("clock_ticks %lu khz %lu\n", (unsigned long)(clock_counter() - boot_ticks), (unsigned long)clock_khz);
         OUT("TID PID S CYCLES NAME\n");
-        for (int i = 0; i < NTASK; i++) {
-            struct task *t = &tasks[i]; if (t->state == T_FREE) continue;
+        for (size_t i = 0; i < task_cap; i++) {
+            struct task *t = tasks[i]; if (!t || t->state == T_FREE) continue;
             u64 cy = t->cycles;
             OUT("%d %d %c %lu %s\n", t->tid, t->proc ? t->proc->pid : 0, stch[t->state], (unsigned long)cy, t->name);
         }
     } else if (!strcmp(nm, "procs")) {
         OUT("PID PPID PGID TTY THR S UPTIME_MS NAME\n");
-        for (int i = 0; i < NPROC; i++) {
-            struct proc *p = &procs[i]; if (p->state == P_FREE) continue;
+        for (size_t i = 0; i < proc_cap; i++) {
+            struct proc *p = procs[i]; if (!p || p->state == P_FREE) continue;
             OUT("%d %d %d %d %d %c %lu %s\n", p->pid, p->ppid, p->pgid, p->term, p->nthreads, p->state == P_ZOMBIE ? 'Z' : 'R',
                 (unsigned long)((clock_counter() - p->start_ticks) / clock_khz), p->name);
         }
