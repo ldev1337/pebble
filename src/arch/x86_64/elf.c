@@ -1,4 +1,3 @@
-#include "kernel.h"
 /* ELF64 loader for position-independent executables (ET_DYN, x86-64).
  * Validates the headers and every PT_LOAD, allocates one contiguous image in the heap, copies segments
  * to base+vaddr, zero-fills .bss, applies R_X86_64_RELATIVE relocations from PT_DYNAMIC. Any other

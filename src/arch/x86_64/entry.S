@@ -72,6 +72,6 @@ isr_table:
 .endr
 
 .bss
-.balign 4096
-stack_bottom: .skip 32768
+.balign 16
+stack_bottom: .skip 4096
 stack_top:

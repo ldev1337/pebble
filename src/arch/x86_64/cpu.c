@@ -1,4 +1,3 @@
-#include "kernel.h"
 #include "io.h"
 #include "memory.h"
 #include "trap.h"

@@ -2,7 +2,6 @@
 #include "parser.h"
 struct spawn { const char *path, *name; int argc; char **argv; struct fobj *io[3]; int pgid; };
 static struct fobj stdio_fds[3] = {{0,1,0},{1,1,0},{2,1,0}};
-static unsigned scratch_used;
 struct job { int used, id, pgid, pids[8], npids; char text[48]; struct prog *pg; };
 struct prog { struct arena ar; int refs; };
 struct shell {

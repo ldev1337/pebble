@@ -13,14 +13,22 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 #define STACK_MIN  (4 * 1024)    /* floor for user stacks; programs may ask for more via PT_GNU_STACK */
 #define STACK_KERN (32 * 1024)
 
-u64 irq_save(void);
+u64  irq_save(void);
 void irq_restore(u64 flags);
 void interrupts_enable(void);
 void interrupts_disable(void);
 void irq_window(void);
-u64 clock_counter(void);
+u64  clock_counter(void);
 
 /* lib.c */
+int    kvsnprintf(char *b, size_t n, const char *f, va_list ap);
+int    ksnprintf(char *b, size_t n, const char *f, ...);
+int    kprintf(const char *f, ...);            /* -> stdout of current process */
+void   klog(const char *f, ...);               /* -> kernel log ring (+ console) */
+const  char *kstrerror(int e);
+extern char klog_buf[8192]; extern unsigned klog_len;
+
+/* arch/x86_64/mem.c + str.c */
 void  *memcpy(void *d, const void *s, size_t n);
 void  *memmove(void *d, const void *s, size_t n);
 void  *memset(void *d, int c, size_t n);
@@ -30,12 +38,6 @@ int    strcmp(const char *a, const char *b);
 int    strncmp(const char *a, const char *b, size_t n);
 char  *strchr(const char *s, int c);
 size_t strlcpy(char *d, const char *s, size_t n);
-int    kvsnprintf(char *b, size_t n, const char *f, va_list ap);
-int    ksnprintf(char *b, size_t n, const char *f, ...);
-int    kprintf(const char *f, ...);            /* -> stdout of current process */
-void   klog(const char *f, ...);               /* -> kernel log ring (+ console) */
-const  char *kstrerror(int e);
-extern char klog_buf[8192]; extern unsigned klog_len;
 
 /* heap.c */
 void  heap_init(void *base, size_t size);
