@@ -5,39 +5,43 @@
 #define LEAVE irq_restore(_f)
 
 static int abs_(const char *p, char *out){ return vfs_abspath(cur->proc->cwd, p, out, 128); }
+#define SYS(T, n, args, ...) static T n args { ENTER; T r = __VA_ARGS__; LEAVE; return r; }
+#define VSYS(n, args, ...) static void n args { ENTER; __VA_ARGS__; LEAVE; }
+/* resolve p against the cwd, then call f on the absolute path */
+static int on_path(const char *p, int (*f)(const char *)){ ENTER; char a[128]; int r = abs_(p, a); if (!r) r = f(a); LEAVE; return r; }
 
-static void w_putc(int c){ ENTER; kputc(c); LEAVE; }
-static void w_puts(const char *s){ ENTER; kputs(s); LEAVE; }
+VSYS(w_putc, (int c), char ch = (char)c; io_write(1, &ch, 1))
+VSYS(w_puts, (const char *s), kputs(s))
 static int  w_printf(const char *f, ...){
     char b[512]; va_list ap; va_start(ap, f); int n = kvsnprintf(b, sizeof b, f, ap); va_end(ap);
     ENTER; kputs(b); LEAVE; return n;
 }
-static long w_read(int fd, void *b, size_t n){ ENTER; long r = io_read(fd, b, n); LEAVE; return r; }
-static long w_write(int fd, const void *b, size_t n){ ENTER; long r = io_write(fd, b, n); LEAVE; return r; }
+SYS(long, w_read, (int fd, void *b, size_t n), io_read(fd, b, n))
+SYS(long, w_write, (int fd, const void *b, size_t n), io_write(fd, b, n))
+SYS(int, w_close, (int fd), io_close(fd))
+SYS(int, w_dup2, (int o, int n), io_dup2(o, n))
+SYS(int, w_pipe, (int fds[2]), io_pipe(fds))
 static int  w_open(const char *p, int fl){ ENTER; char a[128]; int r = abs_(p, a); if (!r) r = io_open(a, fl); LEAVE; return r; }
-static int  w_close(int fd){ ENTER; int r = io_close(fd); LEAVE; return r; }
-static int  w_dup2(int o, int n){ ENTER; int r = io_dup2(o, n); LEAVE; return r; }
-static int  w_pipe(int fds[2]){ ENTER; int r = io_pipe(fds); LEAVE; return r; }
 static int  w_readdir(const char *p, int i, struct kdirent *d){ ENTER; char a[128]; int r = abs_(p, a); if (!r) r = vfs_readdir(a, i, d); LEAVE; return r; }
 static int  w_stat(const char *p, struct kstat *st){
     ENTER; char a[128]; struct vnode vn; int r = abs_(p, a); if (!r) r = vfs_stat(a, &vn);
     if (!r) { st->size = vn.size; st->type = vn.type; } LEAVE; return r;
 }
-static int  w_mkdir(const char *p){ ENTER; char a[128]; int r = abs_(p, a); if (!r) r = vfs_mkdir(a); LEAVE; return r; }
-static int  w_unlink(const char *p){ ENTER; char a[128]; int r = abs_(p, a); if (!r) r = vfs_unlink(a); LEAVE; return r; }
-static int  w_abspath(const char *p, char *o, size_t n){ ENTER; int r = vfs_abspath(cur->proc->cwd, p, o, n); LEAVE; return r; }
+static int  w_mkdir(const char *p){ return on_path(p, vfs_mkdir); }
+static int  w_unlink(const char *p){ return on_path(p, vfs_unlink); }
+SYS(int, w_abspath, (const char *p, char *o, size_t n), vfs_abspath(cur->proc->cwd, p, o, n))
 static const char *w_getenv(const char *n){ if(!strcmp(n,"PWD"))return cur->proc->cwd; if(!strcmp(n,"USER"))return "root"; if(!strcmp(n,"HOME"))return "/home"; return 0; }
-static void *w_malloc(size_t n){ ENTER; void *r = kmalloc(n); LEAVE; return r; }
-static void  w_free(void *p){ ENTER; kfree(p); LEAVE; }
-static void *w_realloc(void *p, size_t n){ ENTER; void *r = krealloc(p, n); LEAVE; return r; }
-static int  w_getkey(void){ ENTER; int k = term_pop(cur->proc->term, 1); LEAVE; return k; }
-static int  w_pollkey(void){ ENTER; int k = term_pop(cur->proc->term, 0); LEAVE; return k; }
-static void w_tty_size(int *w, int *h){ ENTER; term_size(cur->proc->term, w, h); LEAVE; }
+SYS(void *, w_malloc, (size_t n), kmalloc(n))
+VSYS(w_free, (void *p), kfree(p))
+SYS(void *, w_realloc, (void *p, size_t n), krealloc(p, n))
+SYS(int, w_getkey, (void), term_pop(cur->proc->term, 1))
+SYS(int, w_pollkey, (void), term_pop(cur->proc->term, 0))
+VSYS(w_tty_size, (int *w, int *h), term_size(cur->proc->term, w, h))
 static uint64_t w_ms(void){ return uptime_ms(); }
 static uint64_t w_clock_ticks(void){ return clock_counter(); }
 static uint64_t w_clock_khz(void){ return clock_khz; }
-static void w_sleep(unsigned ms){ ENTER; sleep_ms(ms); LEAVE; }
-static void w_yield(void){ ENTER; schedule(); LEAVE; }
+VSYS(w_sleep, (unsigned ms), sleep_ms(ms))
+VSYS(w_yield, (void), schedule())
 static int  w_getpid(void){ return cur->proc->pid; }
 static int  w_gettid(void){ return cur->tid; }
 static int  w_spawn(const char *path, char **argv, int f0, int f1, int f2){
@@ -53,15 +57,14 @@ static int  w_spawn(const char *path, char **argv, int f0, int f1, int f2){
     }
     LEAVE; return r;
 }
-static int  w_wait(int pid, int *st){ ENTER; int r = proc_wait(pid, st, 0); LEAVE; return r; }
-static int  w_kill(int pid){ ENTER; int r = proc_kill_pid(pid, 137); LEAVE; return r; }
+SYS(int, w_wait, (int pid, int *st), proc_wait(pid, st, 0))
+SYS(int, w_kill, (int pid), proc_kill_pid(pid, 137))
 static void w_exit(int c){ interrupts_disable(); sys_calls++; proc_exit(c); }
-static int  w_tcreate(void (*fn)(void *), void *a){ ENTER; int r = thread_create(fn, a); LEAVE; return r; }
-static int  w_tjoin(int t){ ENTER; int r = thread_join(t); LEAVE; return r; }
-static void w_texit(void){ interrupts_disable(); thread_exit(); }
-static void w_semw(volatile int *s){ ENTER; sem_wait(s); LEAVE; }
-static void w_semp(volatile int *s){ ENTER; sem_post(s); LEAVE; }
-static const char *w_strerr(int e){ return kstrerror(e); }
+SYS(int, w_tcreate, (void (*fn)(void *), void *a), thread_create(fn, a))
+SYS(int, w_tjoin, (int t), thread_join(t))
+static void w_texit(void){ interrupts_disable(); task_exit(0); }
+VSYS(w_semw, (volatile int *s), sem_wait(s))
+VSYS(w_semp, (volatile int *s), sem_post(s))
 static int w_chdir(const char *p){
     ENTER; char a[128]; struct vnode vn; int r = abs_(p, a);
     if (!r) r = vfs_stat(a, &vn);
@@ -75,7 +78,7 @@ const struct kapi kapi_table = {
     KAPI_VERSION, w_putc, w_puts, w_printf, w_read, w_write, w_open, w_close, w_dup2, w_pipe,
     w_readdir, w_stat, w_mkdir, w_unlink, w_abspath, w_getenv, w_malloc, w_free, w_realloc,
     w_getkey, w_pollkey, w_tty_size, w_ms, w_clock_ticks, w_clock_khz, w_sleep, w_yield,
-    w_getpid, w_gettid, w_spawn, w_wait, w_kill, w_exit, w_tcreate, w_tjoin, w_texit, w_semw, w_semp, w_strerr, w_chdir, w_set_foreground
+    w_getpid, w_gettid, w_spawn, w_wait, w_kill, w_exit, w_tcreate, w_tjoin, w_texit, w_semw, w_semp, kstrerror, w_chdir, w_set_foreground
 };
 
 /* first thing a program's main thread runs (user=1 => IF=1) */

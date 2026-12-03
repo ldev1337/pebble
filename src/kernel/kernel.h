@@ -64,7 +64,6 @@ void console_cursor(int position);
 void console_write(const char *b, size_t n);
 void panic(const char *msg);
 extern u64 irq_count, tick_count;
-extern const char __kernel_end[];
 
 /* term.c: 3 virtual terminals, ANSI subset, horizontal split (1..3 panes) */
 void term_init(void);
@@ -75,8 +74,6 @@ void term_push(int t, int key);
 int  term_pop(int t, int block);                /* raw key, -1 if !block and empty */
 long term_cooked_read(int t, char *buf, size_t n);
 void term_set_fg(int t, int pgid);
-int  term_intr_take(int t);
-void term_set_title(int t, const char *s);
 void input_key(int key);
 void mux_tick(void);
 void term_panic(const char *s);
@@ -115,14 +112,11 @@ int  vfs_commit(const char *abs, const void *buf, u32 n);
 long vfs_pread(const struct vnode *vn, u32 off, void *buf, size_t n);
 extern const struct fsops slab_ops, ram_ops, proc_ops;
 int  slabfs_mount(void);
-void slabfs_info(void);
-long slabfs_compact(void); 
-int  slabfs_check(void);
+long slabfs_compact(void);
 void slab_space(u32 *free_sectors, u32 *total_sectors);
-void ramfs_init(void);
 
 /* io.c: file objects, fd tables, pipes */
-enum { F_NONE, F_FILE, F_TTY, F_PIPE_R, F_PIPE_W, F_MEM, F_NULL };
+enum { F_NONE, F_FILE, F_TTY, F_PIPE_R, F_PIPE_W, F_MEM };
 struct pipe;
 struct fobj {
     int type, ref, flags;
@@ -137,7 +131,6 @@ struct proc;
 void  fo_put(struct fobj *f);
 long  fo_read(struct fobj *f, void *buf, size_t n);
 long  fo_write(struct fobj *f, const void *buf, size_t n);
-int   fo_pipe(struct fobj **r, struct fobj **w);
 int   fo_slab_busy(void);
 void  io_init(void);
 long  io_read(int fd, void *buf, size_t n);
@@ -147,7 +140,6 @@ int   io_close(int fd);
 int   io_dup2(int o, int n);
 int   io_pipe(int fds[2]);
 int   fd_install(struct proc *p, struct fobj *f);
-void  kputc(int c);
 void  kputs(const char *s);
 
 /* sched.c: tasks (threads) + processes */
@@ -167,7 +159,7 @@ struct task {
 struct proc {
     int pid, ppid, pgid, spawn_pgid, state, status, term, nthreads, argc;
     char name[24], cwd[128];
-    u8 *image; size_t image_sz; u64 entry;
+    u8 *image; u64 entry;
     int (*kfn)(int, char **);
     char **argv; void *argblk;
     struct fobj *fd[NFD];
@@ -199,12 +191,10 @@ void proc_exit(int code) __attribute__((noreturn));
 void task_exit(int code) __attribute__((noreturn));
 int  thread_create(void (*fn)(void *), void *arg);
 int  thread_join(int tid);
-void thread_exit(void) __attribute__((noreturn));
 void sem_wait(volatile int *s);
 void sem_post(volatile int *s);
 int  sched_load(void);                           /* % busy since last call */
 struct proc *proc_by_pid(int pid);
-void sched_idle_cycles(u64 *idle, u64 *total);
 
 /* elf.c */
 int arch_elf_load(const char *abs, u8 **image, size_t *sz, u64 *entry);

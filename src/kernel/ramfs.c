@@ -3,8 +3,6 @@
 #define NR 32
 #define MAXF (4u << 20)
 static struct rf { int used; char name[32]; u8 *buf; u32 size, cap; } rf[NR];
-
-void ramfs_init(void){ memset(rf, 0, sizeof rf); }
 static int rfind(const char *rel){
     if (rel[0] != '/' || !rel[1] || strchr(rel + 1, '/')) return -1;
     for (int i = 0; i < NR; i++) if (rf[i].used && !strcmp(rf[i].name, rel + 1)) return i;

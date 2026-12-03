@@ -15,10 +15,8 @@ struct term {
     int rows, row, col, top, hdr;
     int fg, bg, inv, curvis;
     int esc, nargs, args[4], priv;
-    unsigned scrolls;
     u16 q[64]; unsigned qh, qt;
-    int fg_pgid, intr;
-    char title[16];
+    int fg_pgid;
     char line[256]; int llen, lpos, lready;          /* cooked-mode line (read(0) on a tty) */
 };
 static struct term T[NT];
@@ -46,7 +44,6 @@ static void scroll_buf(struct term *t, int n){
     if (n >= t->rows) n = t->rows;
     memmove(t->cells, t->cells + n * COLS, (t->rows - n) * COLS * 2);
     for (int i = (t->rows - n) * COLS; i < t->rows * COLS; i++) t->cells[i] = attr_of(t) | ' ';
-    t->scrolls += n;
 }
 static void newline(struct term *t){
     t->col = 0;
@@ -113,8 +110,6 @@ void term_write(int ti, const char *b, size_t n){
 }
 void term_size(int ti, int *w, int *h){ *w = COLS; *h = T[ti].rows; }
 void term_set_fg(int ti, int pgid){ T[ti].fg_pgid = pgid; }
-int term_intr_take(int ti){ int r = T[ti].intr; T[ti].intr = 0; return r; }
-void term_set_title(int ti, const char *s){ strlcpy(T[ti].title, s, sizeof T[ti].title); }
 /* ---- headers / layout ---- */
 static void put_row(int row, const char *s, u8 attr){
     int i = 0;
@@ -123,7 +118,7 @@ static void put_row(int row, const char *s, u8 attr){
 }
 static void draw_hdr(int i){
     char b[96]; struct term *t = &T[i];
-    int n = ksnprintf(b, sizeof b, " VT%d %-10s", i + 1, t->title[0] ? t->title : "sh");
+    int n = ksnprintf(b, sizeof b, " VT%d sh        ", i + 1);
     if (i == 0 || nvis == 1) {
         size_t u, f, bl; heap_stats(&u, &f, &bl);
         u64 up = uptime_ms() / 1000;
@@ -205,7 +200,7 @@ void input_key(int key){
         int i = key - KEY_F1; if (i >= nvis) term_layout(i + 1);
         focus = i; term_layout(nvis); return;
     }
-    if (key == 3) { if (T[focus].fg_pgid) { proc_kill_pgid(T[focus].fg_pgid, 130); return; } T[focus].intr = 1; }
+    if (key == 3 && T[focus].fg_pgid) { proc_kill_pgid(T[focus].fg_pgid, 130); return; }
     term_push(focus, key);
 }
 

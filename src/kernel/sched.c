@@ -3,8 +3,7 @@
 struct task **tasks; size_t task_cap;
 struct proc **procs; size_t proc_cap;
 struct task *cur;
-static struct task *idle;
-static struct task idle_task;
+static struct task idle;
 static struct proc kernel_proc;
 u64 clock_khz = 2000000, boot_ticks, ctx_switches, sys_calls;
 static u32 next_tid = 1, next_pid = 1;
@@ -15,41 +14,27 @@ static u64 slice_start, next_wake;
 #define CANARY 0xC0FFEE5AFEC0DEULL
 static int do_kill(struct proc *p, int code);
 
-static int task_registry_grow(void){
-    size_t old = task_cap, cap = old ? old * 2 : 16;
-    if (cap < old || cap > (size_t)-1 / sizeof *tasks) return 0;
-    struct task **p = krealloc(tasks, cap * sizeof *p); if (!p) return 0;
-    memset(p + old, 0, (cap - old) * sizeof *p); tasks = p; task_cap = cap; return 1;
+/* registries are arrays of heap pointers, doubled on demand; slot() returns a reusable/new entry or 0 */
+static void *grow(void *a, size_t *cap, size_t init){
+    size_t n = *cap ? *cap * 2 : init; void *p = krealloc(a, n * sizeof(void *));
+    if (!p) return 0;
+    memset((void **)p + *cap, 0, (n - *cap) * sizeof(void *)); *cap = n; return p;
 }
-static int proc_registry_grow(void){
-    size_t old = proc_cap, cap = old ? old * 2 : 8;
-    if (cap < old || cap > (size_t)-1 / sizeof *procs) return 0;
-    struct proc **p = krealloc(procs, cap * sizeof *p); if (!p) return 0;
-    memset(p + old, 0, (cap - old) * sizeof *p); procs = p; proc_cap = cap; return 1;
-}
-static struct task *task_slot(void){
-    for (;;) {
-        for (size_t i = 1; i < task_cap; i++) {
-            if (!tasks[i]) { tasks[i] = kcalloc(1, sizeof **tasks); return tasks[i]; }
-            if (tasks[i]->state == T_FREE) return tasks[i];
-        }
-        if (!task_registry_grow()) return 0;
-    }
-}
+#define SLOT(arr, cap, init, reusable) for (;;) { \
+    for (size_t i = 1; i < cap; i++) { \
+        if (!arr[i]) return arr[i] = kcalloc(1, sizeof *arr[i]); \
+        if (reusable(arr[i])) return arr[i]; \
+    } \
+    void *g = grow(arr, &cap, init); if (!g) return 0; arr = g; }
 static int proc_referenced(struct proc *p){
     for (size_t i = 0; i < task_cap; i++)
         if (tasks[i] && tasks[i]->state != T_FREE && (tasks[i]->proc == p || tasks[i]->wait_proc == p)) return 1;
     return 0;
 }
-static struct proc *proc_slot(void){
-    for (;;) {
-        for (size_t i = 1; i < proc_cap; i++) {
-            if (!procs[i]) { procs[i] = kcalloc(1, sizeof **procs); return procs[i]; }
-            if (procs[i]->state == P_FREE && !proc_referenced(procs[i])) return procs[i];
-        }
-        if (!proc_registry_grow()) return 0;
-    }
-}
+#define TASK_REUSE(t) ((t)->state == T_FREE)
+#define PROC_REUSE(p) ((p)->state == P_FREE && !proc_referenced(p))
+static struct task *task_slot(void){ SLOT(tasks, task_cap, 16, TASK_REUSE) }
+static struct proc *proc_slot(void){ SLOT(procs, proc_cap, 8, PROC_REUSE) }
 static inline void rq_push(struct task *t){
     if (!t || !t->tid || t->queued) return;
     t->queued = 1; t->rq_next = 0;
@@ -67,23 +52,15 @@ static void rq_remove(struct task *t){
 u64 uptime_ms(void){ return (clock_counter() - boot_ticks) / clock_khz; }
 
 void sched_init(void){
-    task_cap = proc_cap = 0; tasks = 0; procs = 0;
-    if (!task_registry_grow() || !proc_registry_grow()) panic("scheduler registry allocation failed");
-    memset(&idle_task, 0, sizeof idle_task); memset(&kernel_proc, 0, sizeof kernel_proc);
-    tasks[0] = &idle_task; procs[0] = &kernel_proc;
-    next_tid = next_pid = 1; nsleep = 0; need_reap = 0; rq_h = rq_t = 0; next_wake = ~0ULL;
+    task_cap = proc_cap = 0; tasks = 0; procs = 0; next_wake = ~0ULL;
+    if (!(tasks = grow(0, &task_cap, 16)) || !(procs = grow(0, &proc_cap, 8))) panic("scheduler registry allocation failed");
+    tasks[0] = cur = &idle; procs[0] = &kernel_proc;
     boot_ticks = slice_start = clock_counter();
-    cur = idle = tasks[0]; idle->state = T_RUN; idle->proc = procs[0]; strlcpy(idle->name, "idle", 16);
-    procs[0]->state = P_RUN; procs[0]->nthreads = 1; procs[0]->start_ticks = boot_ticks;
-    strlcpy(procs[0]->name, "kernel", 24); strlcpy(procs[0]->cwd, "/", 128);
-}
-void sched_idle_cycles(u64 *i, u64 *t){
-    u64 now = clock_counter();
-    *i = idle->cycles + (cur == idle ? now - slice_start : 0);
-    *t = now - boot_ticks;
+    idle.state = T_RUN; idle.proc = &kernel_proc; strlcpy(idle.name, "idle", 16);
+    kernel_proc = (struct proc){ .state = P_RUN, .nthreads = 1, .start_ticks = boot_ticks, .name = "kernel", .cwd = "/" };
 }
 int sched_load(void){
-    static u64 pi, pt; u64 i, t; sched_idle_cycles(&i, &t);
+    static u64 pi, pt; u64 now = clock_counter(), i = idle.cycles + (cur == &idle ? now - slice_start : 0), t = now - boot_ticks;
     u64 di = i - pi, dt = t - pt; pi = i; pt = t;
     int busy = dt ? (int)(100 - di * 100 / dt) : 0;
     return busy < 0 ? 0 : busy > 100 ? 100 : busy;
@@ -130,9 +107,9 @@ void schedule(void){
         t->queued = 0; t->rq_next = 0;
         if (t->state == T_RUN) { nx = t; break; }
     }
-    if (!nx) nx = (old != idle && old->state == T_RUN) ? old : idle;
+    if (!nx) nx = (old != &idle && old->state == T_RUN) ? old : &idle;
     if (nx == old) return;
-    if (old != idle && old->state == T_RUN) rq_push(old);
+    if (old != &idle && old->state == T_RUN) rq_push(old);
     cur = nx; ctx_switches++;
     arch_context_switch(&old->saved_sp, nx->saved_sp);
     reap();
@@ -227,7 +204,7 @@ int proc_spawn(const struct spawn *sp){
     if (sp->path) { int r = arch_elf_load(sp->path, &img, &isz, &entry); if (r) return r; }
     memset(p, 0, sizeof *p);
     p->pid = (int)next_pid++; p->ppid = par->pid; p->pgid = sp->pgid ? sp->pgid : p->pid; p->spawn_pgid = sp->pgid;
-    p->term = par->term; p->image = img; p->image_sz = isz; p->entry = entry; p->kfn = sp->kfn;
+    p->term = par->term; p->image = img; p->entry = entry; p->kfn = sp->kfn;
     strlcpy(p->cwd, par->cwd, sizeof p->cwd); strlcpy(p->name, sp->name, sizeof p->name);
     p->start_ticks = clock_counter(); p->argc = sp->argc;
     size_t need = (size_t)(sp->argc + 1) * sizeof(char *);
@@ -270,6 +247,5 @@ int thread_join(int tid){
     if (t->tid != tid || t->state != T_ZOMBIE) return E_SRCH;
     int rc = t->exit_code; task_clear(t); return rc;
 }
-void thread_exit(void){ task_exit(0); }
 void sem_wait(volatile int *s){ while (*s <= 0) block_on((const void *)s); (*s)--; }
 void sem_post(volatile int *s){ (*s)++; wake((const void *)s); }

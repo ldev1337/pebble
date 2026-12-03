@@ -35,15 +35,6 @@ int slabfs_mount(void){
     return 0;
 }
 void slab_space(u32 *fr, u32 *tot){ *tot = sb.total_sectors; *fr = sb.total_sectors > sb.free_lba ? sb.total_sectors - sb.free_lba : 0; }
-void slabfs_info(void){
-    u32 files = 0, dirs = 0, fr, tot; u64 bytes = 0;
-    for (u32 i = 0; i < sb.table_slots; i++) if (tab[i].used == 1) { if (tab[i].type == SLAB_T_DIR) dirs++; else { files++; bytes += tab[i].size; } }
-    slab_space(&fr, &tot);
-    kprintf("SlabFS v%u  label=%.16s  cache 64 KiB\n  kernel  lba %u (%u sectors)\n", sb.version, sb.label, sb.kernel_lba, sb.kernel_sectors);
-    kprintf("  names   lba %u (%u slots, %u dirs, %u files, load %u%%)\n", sb.table_lba, sb.table_slots, dirs, files, nlive * 100 / sb.table_slots);
-    kprintf("  data    lba %u  %lu live bytes | log head %u | free %u KiB of %u KiB\n  usage:  disk compact | disk check\n",
-            sb.data_lba, (unsigned long)bytes, sb.free_lba, fr / 2, tot / 2);
-}
 static struct slab_ent *find(const char *p){
     u32 h = slab_hash(p), i = h & mask;
     for (u32 n = 0; n < sb.table_slots; n++, i = (i + 1) & mask) {
@@ -163,28 +154,6 @@ long slabfs_compact(void){
     } while (moved && !rc);
     memset(cm, 0, sizeof cm); rd.ok = 0; head();
     return rc ? rc : before > sb.free_lba ? (long)(before - sb.free_lba) : 0;
-}
-
-int slabfs_check(void){
-    int files = 0, bad = 0;
-    for (u32 i = 0; i < sb.table_slots; i++) {
-        struct slab_ent *e = &tab[i];
-        if (e->used != 1 || e->type != SLAB_T_FILE) continue;
-        files++;
-        if (!e->reserved || !e->size) continue;
-        u32 c = ~0u, left = e->size, lba = e->lba; int ok = 1;
-        while (left && ok) {
-            u32 s = (left + 511) / 512; if (s > 128) s = 128;
-            if (block_read(lba, s, cd)) { ok = 0; break; }
-            u32 b = s * 512; if (b > left) b = left;
-            c = slab_crc_upd(c, cd, b); left -= b; lba += s;
-        }
-        c = ~c; if (!c) c = 1;
-        if (!ok || c != e->reserved) { bad++; kprintf("  BAD  %s\n", e->path); }
-    }
-    memset(cm, 0, sizeof cm);                                /* cd was scratch */
-    kprintf("check: %d files, %d bad\n", files, bad);
-    return bad;
 }
 
 static int s_commit(struct mount *m, const char *rel, const void *buf, u32 n){

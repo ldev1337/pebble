@@ -4,7 +4,7 @@
 static char crash_buf[512];
 void procfs_note_crash(const char *s){ strlcpy(crash_buf, s, sizeof crash_buf); klog("%s", s); }
 
-static const char *const names[] = { "version", "uptime", "cpu", "mem", "tasks", "procs", "mounts", "log", "crash", "irq" };
+static const char *const names[] = { "version", "uptime", "cpu", "mem", "tasks", "procs", "mounts", "log", "crash" };
 #define NNAME ((int)(sizeof names / sizeof names[0]))
 
 static int p_lookup(struct mount *m, const char *rel, struct vnode *o){
@@ -20,9 +20,7 @@ static int p_readdir(struct mount *m, const char *rel, int idx, struct kdirent *
 static const char stch[] = "?RSBZ";
 
 static char *p_snapshot(const char *rel, size_t *len){
-    size_t cap = 8192;
-    if (!strcmp(rel + 1, "tasks")) { if (task_cap > ((size_t)-1 - 128) / 80) return 0; cap = 128 + task_cap * 80; }
-    if (!strcmp(rel + 1, "procs")) { if (proc_cap > ((size_t)-1 - 128) / 112) return 0; cap = 128 + proc_cap * 112; }
+    size_t cap = !strcmp(rel + 1, "tasks") ? 128 + task_cap * 80 : !strcmp(rel + 1, "procs") ? 128 + proc_cap * 112 : 8192;
     char *b = kmalloc(cap); if (!b) return 0;
     size_t o = 0; const char *nm = rel + 1;
 #define OUT(...) do { if (o < cap) { int z = ksnprintf(b + o, cap - o, __VA_ARGS__); o = z >= (int)(cap - o) ? cap - 1 : o + (size_t)z; } } while (0)
@@ -41,8 +39,7 @@ static char *p_snapshot(const char *rel, size_t *len){
         OUT("TID PID S CYCLES NAME\n");
         for (size_t i = 0; i < task_cap; i++) {
             struct task *t = tasks[i]; if (!t || t->state == T_FREE) continue;
-            u64 cy = t->cycles;
-            OUT("%d %d %c %lu %s\n", t->tid, t->proc ? t->proc->pid : 0, stch[t->state], (unsigned long)cy, t->name);
+            OUT("%d %d %c %lu %s\n", t->tid, t->proc ? t->proc->pid : 0, stch[t->state], (unsigned long)t->cycles, t->name);
         }
     } else if (!strcmp(nm, "procs")) {
         OUT("PID PPID PGID TTY THR S UPTIME_MS NAME\n");
@@ -55,7 +52,6 @@ static char *p_snapshot(const char *rel, size_t *len){
         OUT("/ slabfs rw total_kib %u free_kib %u\n/tmp ramfs rw\n/proc procfs ro\n", tot / 2, fr / 2); }
     else if (!strcmp(nm, "log")) { size_t n = klog_len; if (n > cap - 1) n = cap - 1; memcpy(b, klog_buf + klog_len - n, n); o = n; }
     else if (!strcmp(nm, "crash")) OUT("%s", crash_buf[0] ? crash_buf : "(none)\n");
-    else if (!strcmp(nm, "irq")) OUT("total %lu\n", (unsigned long)irq_count);
     *len = o; return b;
 #undef OUT
 }

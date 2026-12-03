@@ -1,19 +1,12 @@
 #include "kernel.h"
 /* VFS: mount table (longest prefix), path resolution, open() -> file objects.
  *   /      SlabFS (disk, writable, log-structured)      /tmp   ramfs      /proc   generated text files */
-#define NMOUNT 4
-static struct mount mounts[NMOUNT]; static int nmounts;
+static struct mount mounts[] = { { "/", &slab_ops }, { "/tmp", &ram_ops }, { "/proc", &proc_ops } };
 
-int vfs_init(void){
-    mounts[nmounts++] = (struct mount){ "/", &slab_ops };
-    mounts[nmounts++] = (struct mount){ "/tmp", &ram_ops };
-    mounts[nmounts++] = (struct mount){ "/proc", &proc_ops };
-    ramfs_init();
-    return slabfs_mount();
-}
+int vfs_init(void){ return slabfs_mount(); }
 static struct mount *find_mount(const char *p, const char **rel){
     struct mount *best = 0; size_t bl = 0;
-    for (int i = 0; i < nmounts; i++) {
+    for (unsigned i = 0; i < sizeof mounts / sizeof *mounts; i++) {
         size_t l = strlen(mounts[i].path);
         int ok = l == 1 || (!strncmp(p, mounts[i].path, l) && (p[l] == 0 || p[l] == '/'));
         if (ok && (!best || l > bl)) { best = &mounts[i]; bl = l; }
@@ -78,7 +71,7 @@ int vfs_open(const char *abs, int flags, struct fobj **out){
             if (!f->buf || vfs_pread(&vn, 0, f->buf, vn.size) != (long)vn.size) { kfree(f->buf); f->type = F_NONE; f->ref = 0; return E_IO; }
             f->size = vn.size;
         }
-        f->commit = kmalloc(strlen(abs) + 1); if (f->commit) strlcpy(f->commit, abs, strlen(abs) + 1);
+        if ((f->commit = kmalloc(strlen(abs) + 1))) strlcpy(f->commit, abs, strlen(abs) + 1);
         f->pos = f->size; *out = f; return 0;
     }
     if (r) { if (!m->ops->create) return E_ROFS; r = m->ops->create(m, rel, &vn); if (r) return r; }
@@ -92,13 +85,11 @@ int vfs_readdir(const char *abs, int idx, struct kdirent *d){
 }
 int vfs_mkdir(const char *abs){
     const char *rel; struct mount *m = find_mount(abs, &rel);
-    if (!m) return E_NOENT; if (!m->ops->mkdir) return E_ROFS;
-    return m->ops->mkdir(m, rel);
+    return !m ? E_NOENT : !m->ops->mkdir ? E_ROFS : m->ops->mkdir(m, rel);
 }
 int vfs_unlink(const char *abs){
     const char *rel; struct mount *m = find_mount(abs, &rel);
-    if (!m) return E_NOENT; if (!m->ops->unlink) return E_ROFS;
-    return m->ops->unlink(m, rel);
+    return !m ? E_NOENT : !m->ops->unlink ? E_ROFS : m->ops->unlink(m, rel);
 }
 int vfs_commit(const char *abs, const void *buf, u32 n){
     const char *rel; struct mount *m = find_mount(abs, &rel);

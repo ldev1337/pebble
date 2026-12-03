@@ -1,24 +1,14 @@
 #include "kernel.h"
 
 const char *kstrerror(int e){
-    switch (e) {
-    case E_NOENT: return "no such file or directory";
-    case E_IO: return "I/O error";
-    case E_NOEXEC: return "exec format error";
-    case E_BADF: return "bad file descriptor";
-    case E_NOMEM: return "out of memory";
-    case E_EXIST: return "file exists";
-    case E_NOTDIR: return "not a directory";
-    case E_ISDIR: return "is a directory";
-    case E_INVAL: return "invalid argument";
-    case E_NFILE: return "too many open files";
-    case E_NOSPC: return "no space left";
-    case E_ROFS: return "read-only file system";
-    case E_PIPE: return "broken pipe";
-    case E_NOTEMPTY: return "directory not empty";
-    case E_SRCH: return "no such process";
-    default: return "error";
-    }
+    static const struct { int e; const char *s; } t[] = {
+        { E_NOENT, "no such file or directory" }, { E_IO, "I/O error" }, { E_NOEXEC, "exec format error" },
+        { E_BADF, "bad file descriptor" }, { E_NOMEM, "out of memory" }, { E_EXIST, "file exists" },
+        { E_NOTDIR, "not a directory" }, { E_ISDIR, "is a directory" }, { E_INVAL, "invalid argument" },
+        { E_NFILE, "too many open files" }, { E_NOSPC, "no space left" }, { E_ROFS, "read-only file system" },
+        { E_PIPE, "broken pipe" }, { E_NOTEMPTY, "directory not empty" }, { E_SRCH, "no such process" } };
+    for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (t[i].e == e) return t[i].s;
+    return "error";
 }
 
 int kvsnprintf(char *buf, size_t n, const char *fmt, va_list ap){
