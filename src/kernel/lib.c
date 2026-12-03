@@ -1,23 +1,5 @@
 #include "kernel.h"
 
-size_t strlen(const char *s){ size_t n = 0; while (s[n]) n++; return n; }
-int strcmp(const char *a, const char *b){
-    while (*a && *a == *b) { a++; b++; }
-    return (uint8_t)*a - (uint8_t)*b;
-}
-int strncmp(const char *a, const char *b, size_t n){
-    for (; n; n--, a++, b++) { if (*a != *b) return (uint8_t)*a - (uint8_t)*b; if (!*a) break; }
-    return 0;
-}
-char *strchr(const char *s, int c){
-    for (;; s++) { if (*s == (char)c) return (char *)s; if (!*s) return 0; }
-}
-size_t strlcpy(char *d, const char *s, size_t n){
-    size_t l = strlen(s);
-    if (n) { size_t c = l >= n ? n - 1 : l; memcpy(d, s, c); d[c] = 0; }
-    return l;
-}
-
 const char *kstrerror(int e){
     switch (e) {
     case E_NOENT: return "no such file or directory";

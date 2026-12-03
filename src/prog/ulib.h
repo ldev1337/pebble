@@ -14,11 +14,11 @@ void *memset(void *d, int c, size_t n);
 void *memcpy(void *d, const void *s, size_t n);
 void *memmove(void *d, const void *s, size_t n);
 int memcmp(const void *a, const void *b, size_t n);
-static inline size_t strlen(const char *s){ size_t n = 0; while (s[n]) n++; return n; }
-static inline int strcmp(const char *a, const char *b){ while (*a && *a == *b) { a++; b++; } return (unsigned char)*a - (unsigned char)*b; }
-static inline int strncmp(const char *a, const char *b, size_t n){ for (; n; n--, a++, b++) { if (*a != *b) return (unsigned char)*a - (unsigned char)*b; if (!*a) break; } return 0; }
-static inline char *strchr(const char *s, int c){ for (;; s++) { if (*s == (char)c) return (char *)s; if (!*s) return 0; } }
-static inline size_t strlcpy(char *d, const char *s, size_t n){ size_t len = strlen(s); if (n) { size_t count = len >= n ? n - 1 : len; memcpy(d, s, count); d[count] = 0; } return len; }
+size_t strlen(const char *s);
+int strcmp(const char *a, const char *b);
+int strncmp(const char *a, const char *b, size_t n);
+char *strchr(const char *s, int c);
+size_t strlcpy(char *d, const char *s, size_t n);
 static inline size_t appendn(char *d, size_t cap, const char *s, size_t n){ size_t len = strlen(d), i = 0; if (len >= cap) return len; while (i < n && s[i] && len + i + 1 < cap) { d[len + i] = s[i]; i++; } d[len + i] = 0; return len + i; }
 static inline size_t append(char *d, size_t cap, const char *s){ return appendn(d, cap, s, strlen(s)); }
 static inline void join3(char *d, size_t cap, const char *a, const char *b, const char *c){ strlcpy(d, a, cap); append(d, cap, b); append(d, cap, c); }

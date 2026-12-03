@@ -16,17 +16,19 @@ KCFLAGS := $(CFLAGS) -Isrc/kernel
 PCFLAGS := $(CFLAGS) -fPIE -fno-plt -fvisibility=hidden -Wno-unused-function
 LDWARN  := $(shell $(LD) --help 2>/dev/null | grep -q no-warn-rwx-segments && echo --no-warn-rwx-segments)
 
-KSRC    := $(wildcard src/kernel/*.c src/arch/x86_64/*.c src/platform/pc/*.c)
+KSRC    := $(wildcard src/kernel/*.c src/arch/x86_64/*.c src/arch/x86_64/lib/*.c src/platform/pc/*.c)
 KASM    := $(wildcard src/arch/x86_64/*.S)
 KOBJ    := $(patsubst src/%.c,$(B)/k/%.o,$(KSRC)) $(patsubst src/%.S,$(B)/k/%.o,$(KASM))
+PLIBSRC := $(wildcard src/arch/x86_64/lib/*.c)
+PLIBOBJ := $(patsubst src/arch/x86_64/lib/%.c,$(B)/lib/%.o,$(PLIBSRC))
 PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
            peek poke crash tdemo spin bench edit tetris life sh
 PBIN    := $(addprefix $(B)/prog/,$(PROGS))
 
 all: $(B)/pebble.img
 
-$(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h src/arch/x86_64/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/arch/x86_64 $(B)/k/platform/pc
-	$(CC) $(KCFLAGS) -c $< -o $@
+$(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h src/arch/x86_64/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/arch/x86_64 $(B)/k/arch/x86_64/lib $(B)/k/platform/pc
+	$(CC) $(KCFLAGS) -include src/kernel/kernel.h -c $< -o $@
 $(B)/k/%.o: src/%.S | $(B)/k $(B)/k/arch/x86_64
 	$(CC) $(KCFLAGS) -c $< -o $@
 $(B)/kernel.elf: $(KOBJ) linker/kernel.ld
@@ -49,12 +51,12 @@ $(B)/boot/stage2.bin: src/boot/x86_64/bios/stage2.S | $(B)/boot
 
 $(B)/prog/%.o: src/prog/%.c src/prog/ulib.h include/kapi.h | $(B)/prog
 	$(CC) $(PCFLAGS) -c $< -o $@
-$(B)/prog/mem.o: src/arch/x86_64/mem.c | $(B)/prog
-	$(CC) $(PCFLAGS) -c $< -o $@
-$(B)/prog/sh: $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(B)/prog/mem.o linker/prog.ld
-	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -o $@ $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(B)/prog/mem.o
-$(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o $(B)/prog/mem.o linker/prog.ld
-	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -o $@ $< $(B)/prog/start.o $(B)/prog/mem.o
+$(B)/lib/%.o: src/arch/x86_64/lib/%.c src/prog/ulib.h include/kapi.h | $(B)/lib
+	$(CC) $(PCFLAGS) -include src/prog/ulib.h -c $< -o $@
+$(B)/prog/sh: $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
+	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -o $@ $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ)
+$(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
+	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) -T linker/prog.ld -o $@ $< $(B)/prog/start.o $(PLIBOBJ)
 
 $(B)/mkimage: tools/mkimage.c include/slab.h | $(B)
 	$(HOSTCC) -O2 -Wall -o $@ $<
@@ -67,7 +69,7 @@ $(B)/root: $(PBIN) $(shell find rootfs -type f)
 $(B)/pebble.img: $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/mkimage $(B)/root
 	$(B)/mkimage $@ $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/root
 
-$(B) $(B)/k $(B)/k/kernel $(B)/k/arch/x86_64 $(B)/k/platform/pc $(B)/boot $(B)/prog:
+$(B) $(B)/k $(B)/k/kernel $(B)/k/arch/x86_64 $(B)/k/arch/x86_64/lib $(B)/k/platform/pc $(B)/boot $(B)/prog $(B)/lib:
 	mkdir -p $@
 
 run: $(B)/pebble.img
@@ -79,7 +81,7 @@ clean:
 .PHONY: all run run-nox clean
 
 # Host-side tests: the real scheduler/pipes/ELF loader/SlabFS/shell run in a process (no QEMU needed)
-$(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h src/arch/x86_64/* src/platform/pc/*)
+$(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h src/arch/x86_64/* src/arch/x86_64/lib/*.c src/platform/pc/*)
 	$(HOSTCC) -std=gnu11 -O1 -g -w -no-pie -fno-pic -mno-red-zone -fno-builtin -DHOSTTEST -include tests/rename.h -Iinclude -Isrc/kernel -o $@ tests/host_test.c src/arch/x86_64/ctx.S
 test: $(B)/pebble.img $(B)/host_test
 	@cp $(B)/pebble.img $(B)/test.img

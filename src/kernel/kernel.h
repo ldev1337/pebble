@@ -7,8 +7,6 @@
 
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t u64;
 
-const char *kstrerror(int e);
-
 /* heap capacity for stacks, process images, and buffers */
 #define HEAP_SIZE   (60UL << 20)
 #define NTASK 48
@@ -38,6 +36,7 @@ int    kvsnprintf(char *b, size_t n, const char *f, va_list ap);
 int    ksnprintf(char *b, size_t n, const char *f, ...);
 int    kprintf(const char *f, ...);            /* -> stdout of current process */
 void   klog(const char *f, ...);               /* -> kernel log ring (+ console) */
+const  char *kstrerror(int e);
 extern char klog_buf[8192]; extern unsigned klog_len;
 
 /* heap.c */
@@ -48,7 +47,7 @@ void *krealloc(void *p, size_t n);
 void  kfree(void *p);
 void  heap_stats(size_t *used, size_t *freeb, size_t *blocks);
 
-/* cpu.c / input.c (hardware) */
+/* cpu.c + input.c (hardware) */
 void arch_init(void);
 void arch_heap_init(void);
 void arch_idle(void);
@@ -94,15 +93,15 @@ extern u32  block_sectors;
 /* vfs */
 struct mount; struct vnode; struct fobj;
 struct fsops {
-    int  (*lookup)(struct mount *, const char *rel, struct vnode *out);
-    long (*read)(const struct vnode *, u32 off, void *buf, size_t n);
-    long (*write)(struct vnode *, u32 off, const void *buf, size_t n);
-    int  (*readdir)(struct mount *, const char *rel, int idx, struct kdirent *d);
-    int  (*create)(struct mount *, const char *rel, struct vnode *out);
-    int  (*truncate)(struct vnode *);
-    int  (*unlink)(struct mount *, const char *rel);
-    int  (*mkdir)(struct mount *, const char *rel);
-    int  (*commit)(struct mount *, const char *rel, const void *buf, u32 n);   /* write-back on close */
+    int   (*lookup)(struct mount *, const char *rel, struct vnode *out);
+    long  (*read)(const struct vnode *, u32 off, void *buf, size_t n);
+    long  (*write)(struct vnode *, u32 off, const void *buf, size_t n);
+    int   (*readdir)(struct mount *, const char *rel, int idx, struct kdirent *d);
+    int   (*create)(struct mount *, const char *rel, struct vnode *out);
+    int   (*truncate)(struct vnode *);
+    int   (*unlink)(struct mount *, const char *rel);
+    int   (*mkdir)(struct mount *, const char *rel);
+    int   (*commit)(struct mount *, const char *rel, const void *buf, u32 n);   /* write-back on close */
     char *(*snapshot)(const char *rel, size_t *n);                             /* generated files */
 };
 struct mount { const char *path; const struct fsops *ops; };
@@ -120,7 +119,7 @@ extern const struct fsops slab_ops, ram_ops, proc_ops;
 int  slabfs_mount(void);
 void slabfs_info(void);
 long slabfs_compact(void); 
-int slabfs_check(void);
+int  slabfs_check(void);
 void slab_space(u32 *free_sectors, u32 *total_sectors);
 void ramfs_init(void);
 
@@ -136,6 +135,7 @@ struct fobj {
 };
 struct fobj *fo_new(int type);
 struct fobj *fo_ref(struct fobj *f);
+struct proc;
 void  fo_put(struct fobj *f);
 long  fo_read(struct fobj *f, void *buf, size_t n);
 long  fo_write(struct fobj *f, const void *buf, size_t n);
@@ -148,7 +148,6 @@ int   io_open(const char *abs, int flags);
 int   io_close(int fd);
 int   io_dup2(int o, int n);
 int   io_pipe(int fds[2]);
-struct proc;
 int   fd_install(struct proc *p, struct fobj *f);
 void  kputc(int c);
 void  kputs(const char *s);

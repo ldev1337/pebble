@@ -9,7 +9,8 @@
 #undef memcpy
 #include "../src/kernel/kernel.h"
 #include "../src/kernel/lib.c"
-#include "../src/arch/x86_64/mem.c"
+#include "../src/arch/x86_64/lib/mem.c"
+#include "../src/arch/x86_64/lib/str.c"
 #include "../src/kernel/heap.c"
 #include "../src/kernel/term.c"
 #include "../src/kernel/sched.c"
