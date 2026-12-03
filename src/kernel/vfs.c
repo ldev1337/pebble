@@ -65,7 +65,7 @@ int vfs_open(const char *abs, int flags, struct fobj **out){
         char par[128]; struct vnode pv; parent_of(abs, par);
         if (r && (vfs_stat(par, &pv) || pv.type != KT_DIR)) return E_NOENT;
         f = fo_new(F_MEM); if (!f) return E_NFILE;
-        f->flags = O_WRONLY;
+        f->flags = O_WRONLY | (flags & O_APPEND);
         if (!r && !(flags & O_TRUNC) && vn.size) {
             f->buf = kmalloc(vn.size + 1); f->cap = vn.size + 1;
             if (!f->buf || vfs_pread(&vn, 0, f->buf, vn.size) != (long)vn.size) { kfree(f->buf); f->type = F_NONE; f->ref = 0; return E_IO; }
@@ -77,7 +77,7 @@ int vfs_open(const char *abs, int flags, struct fobj **out){
     if (r) { if (!m->ops->create) return E_ROFS; r = m->ops->create(m, rel, &vn); if (r) return r; }
     if ((flags & O_TRUNC) && m->ops->truncate) { r = m->ops->truncate(&vn); if (r) return r; vn.size = 0; }
     f = fo_new(F_FILE); if (!f) return E_NFILE;
-    f->vn = vn; f->flags = O_WRONLY; f->pos = (flags & O_APPEND) ? vn.size : 0; *out = f; return 0;
+    f->vn = vn; f->flags = O_WRONLY | (flags & O_APPEND); f->pos = (flags & O_APPEND) ? vn.size : 0; *out = f; return 0;
 }
 int vfs_readdir(const char *abs, int idx, struct kdirent *d){
     const char *rel; struct mount *m = find_mount(abs, &rel);

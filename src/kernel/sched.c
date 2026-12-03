@@ -156,6 +156,7 @@ static void proc_finish(struct proc *p, int code){
     for (size_t i = 1; i < proc_cap; i++)
         if (procs[i] && procs[i]->state != P_FREE && procs[i]->ppid == p->pid) { procs[i]->ppid = 0; if (procs[i]->state == P_ZOMBIE) proc_free(procs[i]); }
     wake(p);
+    struct proc *par = proc_by_pid(p->ppid); if (par) wake(par);
     if (!p->ppid) proc_free(p);
 }
 static void task_retire(struct task *t, int code){
@@ -196,23 +197,36 @@ int proc_kill_pgid(int pgid, int code){
 
 static void kproc_main(void *arg){ struct proc *p = arg; proc_exit(p->kfn(p->argc, p->argv)); }
 
+static int proc_args(struct proc *p, int argc, char **argv){
+    if (argc < 0 || argc > 128) return E_INVAL;
+    size_t n = (size_t)(argc + 1) * sizeof(char *);
+    for (int i = 0; i < argc; i++) {
+        if (!argv || !argv[i]) return E_INVAL;
+        size_t z = strlen(argv[i]) + 1; if (z > (size_t)-1 - n) return E_NOMEM; n += z;
+    }
+    p->argblk = kmalloc(n); if (!p->argblk) return E_NOMEM;
+    p->arglen = n; p->argc = argc; p->argv = p->argblk;
+    char *s = (char *)(p->argv + argc + 1);
+    for (int i = 0; i < argc; i++) { p->argv[i] = s; size_t z = strlen(argv[i]) + 1; memcpy(s, argv[i], z); s += z; }
+    p->argv[argc] = 0; return 0;
+}
+
 int proc_spawn(const struct spawn *sp){
     struct proc *par = cur->proc;
     if (next_pid > INT32_MAX) return E_NOSPC;
     struct proc *p = proc_slot(); if (!p) return E_NOMEM;
-    u8 *img = 0; size_t stk = 0; u64 entry = 0;
-    if (sp->path) { int r = arch_elf_load(sp->path, &img, &stk, &entry); if (r) return r; }
     memset(p, 0, sizeof *p);
+    if (sp->path) {
+        int r = arch_elf_load(sp->path, &p->image, &p->base, &p->stack, &p->entry, &p->image_lo, &p->image_hi, &p->dyn);
+        if (r) { memset(p, 0, sizeof *p); return r; }
+        p->entry_off = p->entry - (u64)(uintptr_t)p->base;
+    }
     p->pid = (int)next_pid++; p->ppid = par->pid; p->pgid = sp->pgid ? sp->pgid : p->pid; p->spawn_pgid = sp->pgid;
-    p->term = par->term; p->image = img; p->entry = entry; p->stack = stk < STACK_MIN ? STACK_MIN : (stk + 15) & ~15UL; p->kfn = sp->kfn;
+    p->term = par->term; p->stack = p->stack < STACK_MIN ? STACK_MIN : (p->stack + 15) & ~15UL; p->kfn = sp->kfn;
     strlcpy(p->cwd, par->cwd, sizeof p->cwd); strlcpy(p->name, sp->name, sizeof p->name);
-    p->start_ticks = clock_counter(); p->argc = sp->argc;
-    size_t need = (size_t)(sp->argc + 1) * sizeof(char *);
-    for (int i = 0; i < sp->argc; i++) need += strlen(sp->argv[i]) + 1;
-    if (!(p->argblk = kmalloc(need))) { if (img) kfree(img); memset(p, 0, sizeof *p); return E_NOMEM; }
-    p->argv = p->argblk; char *s = (char *)(p->argv + sp->argc + 1);
-    for (int i = 0; i < sp->argc; i++) { p->argv[i] = s; size_t l = strlen(sp->argv[i]) + 1; memcpy(s, sp->argv[i], l); s += l; }
-    p->argv[sp->argc] = 0;
+    p->start_ticks = clock_counter();
+    int r = proc_args(p, sp->argc, sp->argv);
+    if (r) { p->ppid = 0; proc_finish(p, 1); return r; }
     for (int i = 0; i < 3; i++) { struct fobj *f = sp->io[i] ? sp->io[i] : par->fd[i]; if (f) p->fd[i] = fo_ref(f); }
     if (p->fd[0] && p->fd[0]->type == F_TTY) p->term = p->fd[0]->term;
     p->state = P_RUN;
@@ -222,16 +236,110 @@ int proc_spawn(const struct spawn *sp){
     }
     return p->pid;
 }
-int proc_wait(int pid, int *status, int nohang){
-    struct proc *p = proc_by_pid(pid);
-    if (!p || p->ppid != cur->proc->pid || (p->waiter && p->waiter != cur)) return E_SRCH;
-    if (p->state != P_ZOMBIE && nohang) return 0;
-    p->waiter = cur; cur->wait_proc = p;
-    while (p->pid == pid && p->state != P_ZOMBIE) block_on(p);
-    if (p->pid != pid || p->state != P_ZOMBIE) { cur->wait_proc = 0; return E_SRCH; }
-    cur->wait_proc = 0;
-    if (status) *status = p->status;
-    int r = p->pid; proc_free(p); return r;
+
+struct fork_map { uintptr_t old, new; size_t len; };
+static uintptr_t fork_fix(uintptr_t v, const struct fork_map *m, int n){
+    for (int i = 0; i < n; i++) if (v >= m[i].old && v - m[i].old <= m[i].len) return m[i].new + (v - m[i].old);
+    return v;
+}
+int proc_fork(void){
+    struct proc *par = cur->proc;
+    if (!cur->user || !par->image || par->nthreads != 1) return E_BUSY;
+    if (next_pid > INT32_MAX) return E_NOSPC;
+    struct proc *p = proc_slot(); if (!p) return E_NOMEM;
+    memset(p, 0, sizeof *p);
+    int r = arch_elf_clone(par, &p->image, &p->base);
+    if (r) { memset(p, 0, sizeof *p); return r; }
+    p->image_lo = par->image_lo; p->image_hi = par->image_hi; p->dyn = par->dyn; p->entry_off = par->entry_off;
+    p->entry = (u64)(uintptr_t)p->base + p->entry_off; p->stack = par->stack;
+    p->pid = (int)next_pid++; p->ppid = par->pid; p->pgid = par->pgid; p->spawn_pgid = par->spawn_pgid;
+    p->term = par->term; p->state = P_RUN; p->start_ticks = clock_counter();
+    strlcpy(p->cwd, par->cwd, sizeof p->cwd); strlcpy(p->name, par->name, sizeof p->name);
+    if ((r = proc_args(p, par->argc, par->argv))) { p->ppid = 0; proc_finish(p, 1); return r; }
+    for (int i = 0; i < NFD; i++) if (par->fd[i]) p->fd[i] = fo_ref(par->fd[i]);
+    int err = 0; struct task *t = task_new(p, api_proc_main, p, 1, p->name, &err);
+    if (!t) { p->ppid = 0; proc_finish(p, 1); return err; }
+    uintptr_t child_rsp, parent_rsp;
+    int branch = arch_fork_stack(&t->saved_sp, &child_rsp, &parent_rsp, t->stack, cur->stack, p->stack);
+    if (!branch) return 0;
+    size_t active = (size_t)((uintptr_t)cur->stack + par->stack - parent_rsp);
+    struct fork_map m[] = {
+        { (uintptr_t)cur->stack, (uintptr_t)t->stack, p->stack },
+        { (uintptr_t)par->base + par->image_lo, (uintptr_t)p->base + p->image_lo, (size_t)(par->image_hi - par->image_lo) },
+        { (uintptr_t)par->argblk, (uintptr_t)p->argblk, par->arglen },
+        { (uintptr_t)par, (uintptr_t)p, sizeof *p },
+        { (uintptr_t)cur, (uintptr_t)t, sizeof *t }
+    };
+    for (uintptr_t q = child_rsp; q < child_rsp + active; q += sizeof(uintptr_t)) *(uintptr_t *)q = fork_fix(*(uintptr_t *)q, m, 5);
+    uintptr_t *ctx = (uintptr_t *)t->saved_sp; for (int i = 0; i < 6; i++) ctx[i] = fork_fix(ctx[i], m, 5);
+    return p->pid;
+}
+
+struct exec_ctx { u8 *old_stack, *old_image, *new_stack; void *old_args; size_t stack; };
+static void exec_enter(void *arg){
+    struct exec_ctx c = *(struct exec_ctx *)arg; struct proc *p = cur->proc;
+    cur->stack = c.new_stack; cur->user = 1; cur->fn = api_proc_main; cur->arg = p;
+    kfree(c.old_stack); if (c.old_image) kfree(c.old_image); if (c.old_args) kfree(c.old_args); kfree(arg);
+    interrupts_enable();
+    int (*entry)(int, char **, const struct kapi *) = (void *)(uintptr_t)p->entry;
+    proc_exit(entry(p->argc, p->argv, &kapi_table));
+}
+int proc_exec(const char *path, char **argv){
+    struct proc tmp = {0}; int argc = 0;
+    if (argv) { while (argv[argc] && argc < 128) argc++; if (argc == 128 && argv[argc]) return E_INVAL; }
+    int r = arch_elf_load(path, &tmp.image, &tmp.base, &tmp.stack, &tmp.entry, &tmp.image_lo, &tmp.image_hi, &tmp.dyn);
+    if (r) return r;
+    tmp.entry_off = tmp.entry - (u64)(uintptr_t)tmp.base;
+    if ((r = proc_args(&tmp, argc, argv))) { kfree(tmp.image); return r; }
+    size_t sz = tmp.stack < STACK_MIN ? STACK_MIN : (tmp.stack + 15) & ~15UL;
+    u8 *stk = kmalloc(sz); struct exec_ctx *ctx = kmalloc(sizeof *ctx);
+    if (!stk || !ctx) { kfree(stk); kfree(ctx); kfree(tmp.image); kfree(tmp.argblk); return E_NOMEM; }
+    *(u64 *)stk = CANARY;
+    *ctx = (struct exec_ctx){ cur->stack, cur->proc->image, stk, cur->proc->argblk, sz };
+    struct proc *p = cur->proc;
+    for (size_t i = 1; i < task_cap; i++) if (tasks[i] && tasks[i] != cur && tasks[i]->proc == p && tasks[i]->state != T_FREE && tasks[i]->state != T_ZOMBIE) task_retire(tasks[i], 0);
+    p->image = tmp.image; p->base = tmp.base; p->entry = tmp.entry; p->entry_off = tmp.entry_off;
+    p->image_lo = tmp.image_lo; p->image_hi = tmp.image_hi; p->dyn = tmp.dyn; p->stack = sz;
+    p->argblk = tmp.argblk; p->arglen = tmp.arglen; p->argv = tmp.argv; p->argc = tmp.argc; p->kfn = 0;
+    const char *name = path; for (const char *q = path; *q; q++) if (*q == '/') name = q + 1;
+    strlcpy(p->name, name, sizeof p->name); strlcpy(cur->name, name, sizeof cur->name);
+    arch_call_stack((uintptr_t)stk + sz, exec_enter, ctx);
+}
+int proc_wait(int pid, int *status, int options){
+    struct proc *parent=cur->proc, *p=0; int rc;
+    if(pid==INT32_MIN || (options&~WNOHANG))return E_INVAL;
+    if(parent->waiter && parent->waiter!=cur)return E_BUSY;
+    parent->waiter=cur;cur->wait_proc=parent;
+    if(pid<=0){
+        int pgid=pid==0?parent->pgid:pid<-1?-pid:0;
+        for(;;){
+            for(size_t i=1;i<proc_cap;i++)if(procs[i]&&procs[i]->state!=P_FREE&&procs[i]->ppid==parent->pid&&(!pgid||procs[i]->pgid==pgid)){
+                if(procs[i]->state==P_ZOMBIE){p=procs[i];break;}
+                if(!p)p=procs[i];
+            }
+            if(!p){rc=E_CHILD;goto out;}
+            if(p->state==P_ZOMBIE)break;
+            if(options&WNOHANG){rc=0;goto out;}
+            p=0;block_on(parent);
+        }
+    }else{
+        p=proc_by_pid(pid);
+        if(!p||p->ppid!=parent->pid){rc=E_CHILD;goto out;}
+        if(p->state!=P_ZOMBIE&&(options&WNOHANG)){rc=0;goto out;}
+        while(p->pid==pid&&p->state!=P_ZOMBIE)block_on(p);
+        if(p->pid!=pid||p->state!=P_ZOMBIE){rc=E_CHILD;goto out;}
+    }
+    rc=p->pid;if(status)*status=p->status;
+    parent->waiter=0;cur->wait_proc=0;proc_free(p);return rc;
+out:
+    parent->waiter=0;cur->wait_proc=0;return rc;
+}
+int proc_setpgid(int pid, int pgid){
+    struct proc *p = pid ? proc_by_pid(pid) : cur->proc;
+    if (!p || p != cur->proc) return E_SRCH;
+    if (!pgid) pgid = p->pid;
+    if (pgid != p->pid) { struct proc *g = proc_by_pid(pgid); if (!g || g->pgid != pgid || g->term != p->term) return E_SRCH; }
+    p->pgid = p->spawn_pgid = pgid; return 0;
 }
 
 int thread_create(void (*fn)(void *), void *arg){

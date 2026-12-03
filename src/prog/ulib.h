@@ -41,8 +41,19 @@ static inline void free(void *p){ k->free(p); }
 static inline void *realloc(void *p, size_t n){ return k->realloc(p, n); }
 static inline void *calloc(size_t n, size_t size){ void *p = malloc(n * size); return p ? memset(p, 0, n * size) : 0; }
 static inline int getpid(void){ return k->getpid(); }
+static inline int getppid(void){ return k->getppid(); }
+static inline int getpgrp(void){ return k->getpgrp(); }
+static inline int fork(void){ return k->fork(); }
+static inline int execv(const char *p, char **av){ return k->exec(p, av); }
+static inline int waitpid(int p, int *st, int o){ return k->waitpid(p, st, o); }
+static inline int setpgid(int p, int g){ return k->setpgid(p, g); }
+static inline int isatty(int fd){ return k->isatty(fd); }
+static inline char *getcwd(char *b, size_t n){ return k->getcwd(b, n) < 0 ? 0 : b; }
+static inline void _exit(int c){ k->exit(c); }
 static inline int open(const char *p, int flags){ return k->open(p, flags); }
 static inline int close(int fd){ return k->close(fd); }
+static inline int dup(int fd){ return k->dup(fd); }
+static inline long lseek(int fd,long off,int whence){ return k->lseek(fd,off,whence); }
 static inline int dup2(int oldfd, int newfd){ return k->dup2(oldfd, newfd); }
 static inline int unlink(const char *p){ return k->unlink(p); }
 static inline int chdir(const char *p){ return k->chdir(p); }
@@ -79,7 +90,7 @@ static inline int term_pop(int term, int wait){ (void)term; int *p = term_pendin
 static inline int term_intr_take(int term){ (void)term; int *p = term_pending(); if (*p >= 0) return 0; int key = pollkey(); if (key == 3) return 1; if (key >= 0) *p = key; return 0; }
 static inline void term_set_fg(int term, int pgid){ (void)term; set_foreground(pgid); }
 static inline uint64_t clock_counter(void){ return clock_ticks(); }
-static inline int wait_status(int pid, int *st, int flags){ (void)flags; return wait(pid, st); }
+static inline int wait_status(int pid, int *st, int flags){ return waitpid(pid, st, flags); }
 static inline int kill_status(int pid, int code){ (void)code; return kill(pid); }
 /* read a whole file (or an fd to EOF) into a malloc'd, NUL-terminated buffer */
 static inline char *readfd(int fd, size_t *len){

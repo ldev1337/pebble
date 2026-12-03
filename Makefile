@@ -24,7 +24,7 @@ KOBJ    := $(patsubst src/%.c,$(B)/k/%.o,$(KSRC)) $(patsubst src/%.S,$(B)/k/%.o,
 PLIBSRC := $(wildcard src/arch/$(ARCH)/lib/*.c)
 PLIBOBJ := $(patsubst src/arch/$(ARCH)/lib/%.c,$(B)/lib/%.o,$(PLIBSRC))
 PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
-           peek poke crash tdemo spin bench edit tetris life sh
+           peek poke crash tdemo spin bench edit tetris life procinfo tee sh exit cp437
 PBIN    := $(addprefix $(B)/prog/,$(PROGS))
 # user stack size per program (bytes); omitted = kernel floor (8 KiB). Stored in PT_GNU_STACK, read by the ELF loader.
 STK_sh := 32768
@@ -66,7 +66,7 @@ $(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
 	$(LD) -m elf_$(ARCH) -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) $(call stk,$*) -T linker/prog.ld -o $@ $< $(B)/prog/start.o $(PLIBOBJ)
 
 $(B)/mkimage: tools/mkimage.c include/slab.h | $(B)
-	$(HOSTCC) -O2 -Wall -o $@ $<
+	$(HOSTCC) -O2 -Wall -Iinclude -o $@ $<
 
 $(B)/root: $(PBIN) $(shell find rootfs -type f)
 	rm -rf $@ && mkdir -p $@ && cp -r rootfs/. $@/ && mkdir -p $@/os/prog $@/data && cp $(PBIN) $@/os/prog/
@@ -110,3 +110,9 @@ prog-size: $(PBIN)
 size: image-size prog-size
 
 .PHONY: all run run-nox clean image-size prog-size size
+
+$(B)/fork_stack_test: tests/fork_stack.c src/arch/$(ARCH)/ctx.S | $(B)
+	$(HOSTCC) -std=c11 -O1 -fno-omit-frame-pointer -mno-red-zone -pthread -o $@ $^
+fork-stack-test: $(B)/fork_stack_test
+	$(B)/fork_stack_test
+.PHONY: fork-stack-test

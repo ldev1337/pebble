@@ -6,13 +6,16 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define KAPI_VERSION 3
+#define KAPI_VERSION 5
+#define K_NFD 16
+#define WNOHANG 1
 
 #define E_NOENT    (-2)
 #define E_SRCH     (-3)
 #define E_IO       (-5)
 #define E_NOEXEC   (-8)
 #define E_BADF     (-9)
+#define E_CHILD    (-10)
 #define E_BUSY     (-16)
 #define E_NOMEM    (-12)
 #define E_EXIST    (-17)
@@ -22,6 +25,7 @@
 #define E_NFILE    (-23)
 #define E_NOSPC    (-28)
 #define E_ROFS     (-30)
+#define E_SPIPE    (-29)
 #define E_PIPE     (-32)
 #define E_NOTEMPTY (-39)
 
@@ -30,6 +34,9 @@
 #define O_CREAT  0x40
 #define O_TRUNC  0x200
 #define O_APPEND 0x400
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
 #define KT_FILE  1
 #define KT_DIR   2
 
@@ -98,5 +105,16 @@ struct kapi {
     const char *(*strerror)(int e);
     int    (*chdir)(const char *path);
     void   (*set_foreground)(int pid);
+    /* process model: fork returns child pid in parent, 0 in child; exec replaces this image */
+    int    (*fork)(void);
+    int    (*exec)(const char *path, char **argv);
+    int    (*waitpid)(int pid, int *status, int options); /* pid=-1: any; 0: current group; <-1: group; WNOHANG */
+    int    (*getppid)(void);
+    int    (*getpgrp)(void);
+    int    (*setpgid)(int pid, int pgid);
+    int    (*isatty)(int fd);
+    int    (*getcwd)(char *buf, size_t n);
+    int    (*dup)(int fd);
+    long   (*lseek)(int fd, long off, int whence);
 };
 #endif

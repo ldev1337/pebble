@@ -51,12 +51,19 @@ long fo_write(struct fobj *f, const void *buf, size_t n){
     case F_TTY: term_write(f->term, buf, n); return (long)n;
     case F_FILE: {
         if (!f->vn.mnt->ops->write) return E_ROFS;
+        if (f->flags & O_APPEND) f->pos = f->vn.size;
         long r = f->vn.mnt->ops->write(&f->vn, f->pos, buf, n); if (r > 0) f->pos += (u32)r; return r; }
     case F_MEM: {
         if (!(f->flags & O_WRONLY)) return E_ROFS;
-        if (f->size + n + 1 > f->cap) { u32 nc = f->cap ? f->cap : 256; while (nc < f->size + n + 1) nc *= 2;
-            u8 *nb = krealloc(f->buf, nc); if (!nb) return E_NOMEM; f->buf = nb; f->cap = nc; }
-        memcpy(f->buf + f->size, buf, n); f->size += (u32)n; f->buf[f->size] = 0; return (long)n; }
+        if (f->flags & O_APPEND) f->pos = f->size;
+        if (f->pos == UINT32_MAX || n > UINT32_MAX - f->pos - 1) return E_NOSPC;
+        u32 end = f->pos + (u32)n, need = end + 1;
+        if (need > f->cap) { u32 nc = f->cap ? f->cap : 256;
+            while (nc < need) { if (nc > UINT32_MAX/2) { nc=need; break; } nc*=2; }
+            u8 *nb = krealloc(f->buf, nc); if (!nb) return E_NOMEM; f->buf=nb; f->cap=nc; }
+        if (f->pos > f->size) memset(f->buf+f->size,0,f->pos-f->size);
+        memcpy(f->buf+f->pos,buf,n); if (end>f->size) f->size=end;
+        f->pos=end; f->buf[f->size]=0; return (long)n; }
     case F_PIPE_W: {
         struct pipe *p = f->pipe; const u8 *s = buf; size_t c = 0;
         while (c < n) {
@@ -89,21 +96,36 @@ int io_close(int fd){
     int r = f->ref == 1 ? fo_commit(f) : 0;                /* last close reports the write-back result */
     fo_put(f); return r;
 }
+int io_dup(int o){ struct fobj *f = fdget(o); return f ? fd_install(cur->proc, fo_ref(f)) : E_BADF; }
 int io_dup2(int o, int n){
     struct fobj *f = fdget(o); if (!f || n < 0 || n >= NFD) return E_BADF;
     if (o == n) return n;
     if (cur->proc->fd[n]) fo_put(cur->proc->fd[n]);
     cur->proc->fd[n] = fo_ref(f); return n;
 }
+long io_lseek(int fd, long off, int whence){
+    struct fobj *f = fdget(fd); if (!f) return E_BADF;
+    if (f->type != F_FILE && f->type != F_MEM) return E_SPIPE;
+    if (f->type == F_FILE && f->vn.type != KT_FILE) return E_SPIPE;
+    long base;
+    if (whence == SEEK_SET) base=0;
+    else if (whence == SEEK_CUR) base=(long)f->pos;
+    else if (whence == SEEK_END) base=(long)(f->type == F_FILE ? f->vn.size : f->size);
+    else return E_INVAL;
+    if (off < -base || off > (long)UINT32_MAX-base) return E_INVAL;
+    return f->pos=(u32)(base+off);
+}
 int io_pipe(int fds[2]){
     struct pipe *p = kcalloc(1, sizeof *p); if (!p) return E_NOMEM;
-    struct fobj *r = fo_new(F_PIPE_R), *w = fo_new(F_PIPE_W);
+    struct fobj *r = fo_new(F_NONE), *w = fo_new(F_NONE);
     if (!r || !w) { fo_put(r); fo_put(w); kfree(p); return E_NFILE; }
-    p->readers = p->writers = 1; r->pipe = w->pipe = p;
-    fds[0] = fd_install(cur->proc, r); fds[1] = fd_install(cur->proc, w);
-    return fds[0] < 0 || fds[1] < 0 ? E_NFILE : 0;
+    r->type=F_PIPE_R; w->type=F_PIPE_W; p->readers=p->writers=1; r->pipe=w->pipe=p;
+    fds[0]=fd_install(cur->proc,r); if(fds[0]<0){fo_put(w);return fds[0];}
+    fds[1]=fd_install(cur->proc,w); if(fds[1]<0){io_close(fds[0]);return fds[1];}
+    return 0;
 }
 void io_init(void){
     for (int i = 0; i < 3; i++) procs[0]->fd[i] = fo_new(F_TTY);
 }
 void kputs(const char *s){ io_write(1, s, strlen(s)); }
+int io_isatty(int fd){ struct fobj *f = fdget(fd); return f ? f->type == F_TTY : E_BADF; }

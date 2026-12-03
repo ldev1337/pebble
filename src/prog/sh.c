@@ -1,6 +1,5 @@
 #include "ulib.h"
 #include "parser.h"
-struct spawn { const char *path, *name; int argc; char **argv; struct fobj *io[3]; int pgid; };
 static struct fobj stdio_fds[3] = {{0,1,0},{1,1,0},{2,1,0}};
 struct job { int used, id, pgid, pids[8], npids; char text[48]; struct prog *pg; };
 struct prog { struct arena ar; int refs; };
@@ -547,23 +546,39 @@ static int is_script(const char *p){ size_t l = strlen(p); return l > 3 && !strc
 /* spawn argv as a process (builtin, script or ELF). returns pid > 0, or <= 0 with status already set */
 static void ptr_text(char *b,size_t n,const void *p){ utoa((unsigned long)(uintptr_t)p,16,b,n); }
 static uintptr_t ptr_value(const char *s){ uintptr_t v=0; for(;*s;s++){int d=*s>='0'&&*s<='9'?*s-'0':*s>='a'&&*s<='f'?*s-'a'+10:*s>='A'&&*s<='F'?*s-'A'+10:99;if(d>=16)break;v=v*16+d;}return v; }
-static int spawn_argv(struct shell *sh, int argc, char **argv, struct iov *io, int pgid){
-    struct spawn sp; memset(&sp,0,sizeof sp); sp.name=argv[0]; sp.pgid=pgid;
-    for(int i=0;i<3;i++)sp.io[i]=io?io->f[i]:0;
-    const struct builtin *b=find_builtin(argv[0]); char path[128],shp[20]; char *av[20]; int n=0;
-    ptr_text(shp,sizeof shp,sh);
-    if(b){ av[n++]="sh";av[n++]="--builtin";av[n++]=shp;for(int i=0;i<argc&&n<19;i++)av[n++]=argv[i];sp.path="/os/prog/sh";sp.argv=av;sp.argc=n; }
-    else {
-        int r=resolve(argv[0],path);
-        if(r){print_err("sh",argv[0],E_NOENT);sh->status=127;return 0;}
-        if(is_script(path)){av[n++]="sh";av[n++]="--script";av[n++]=shp;av[n++]=path;for(int i=1;i<argc&&n<19;i++)av[n++]=argv[i];sp.path="/os/prog/sh";sp.argv=av;sp.argc=n;}
-        else {sp.path=path;sp.argv=argv;sp.argc=argc;}
+static int fork_exec(const char *path, char **argv, struct iov *io, int pgid){
+    /* Fork clones stack/image, not the shared kernel heap: snapshot child inputs here. */
+    char file[128], data[4096], *av[129]; int fds[3]={-1,-1,-1}, n=0; size_t used=0;
+    size_t z=strlen(path); if(z>=sizeof file)return E_INVAL; memcpy(file,path,z+1);
+    for(;argv&&argv[n];n++){
+        if(n==128)return E_INVAL; z=strlen(argv[n])+1; if(z>sizeof data-used)return E_NOSPC;
+        av[n]=data+used; memcpy(av[n],argv[n],z); used+=z;
     }
-    if (sp.argv == av) av[n] = 0;
-    int fds[3]; for (int i = 0; i < 3; i++) fds[i] = sp.io[i] ? sp.io[i]->fd : -1;
-    int pid = spawn(sp.path, sp.argv, fds[0], fds[1], fds[2]);
-    if (pid > 0 && sp.pgid > 0) set_foreground(sp.pgid);
-    if(pid<0){print_err("sh",argv[0],pid);sh->status=126;return 0;}return pid;
+    av[n]=0;
+    for(int i=0;i<3;i++)if(io&&io->f[i])fds[i]=io->f[i]->fd;
+    int pid=fork(); if(pid<0)return pid;
+    if(!pid){
+        if(setpgid(0,pgid)){printf("sh: setpgid: %s\n",strerror(E_SRCH));_exit(126);}
+        for(int i=0;i<3;i++)if(fds[i]>=0&&dup2(fds[i],i)<0){printf("sh: dup2: %s\n",strerror(E_BADF));_exit(126);}
+        for(int fd=3;fd<K_NFD;fd++)close(fd);
+        int r=execv(file,av);printf("sh: %s: %s\n",file,strerror(r));_exit(126);
+    }
+    if(pgid>0)set_foreground(pgid); return pid;
+}
+static int spawn_argv(struct shell *sh, int argc, char **argv, struct iov *io, int pgid){
+    char path[128], shp[20]; char *av[20]; int n = 0;
+    const struct builtin *b = find_builtin(argv[0]); ptr_text(shp, sizeof shp, sh);
+    if (b) { av[n++] = "sh"; av[n++] = "--builtin"; av[n++] = shp; for (int i = 0; i < argc && n < 19; i++) av[n++] = argv[i]; path[0] = 0; strlcpy(path, "/os/prog/sh", sizeof path); }
+    else {
+        int r = resolve(argv[0], path);
+        if (r) { print_err("sh", argv[0], E_NOENT); sh->status = 127; return 0; }
+        if (is_script(path)) { av[n++] = "sh"; av[n++] = "--script"; av[n++] = shp; av[n++] = path; for (int i = 1; i < argc && n < 19; i++) av[n++] = argv[i]; }
+        else { int pid = fork_exec(path, argv, io, pgid); if (pid < 0) { print_err("sh", argv[0], pid); sh->status = 126; return 0; } return pid; }
+    }
+    av[n] = 0;
+    int pid = fork_exec(path, av, io, pgid);
+    if (pid < 0) { print_err("sh", argv[0], pid); sh->status = 126; return 0; }
+    return pid;
 }
 static int wait_fg(struct shell *sh, int *pids, int n, int pgid, const char *title){
     (void)sh;(void)title; int st=0;
@@ -679,15 +694,12 @@ static int sub_main(int argc,char **argv){
     struct node *n=(struct node*)ptr_value(argv[3]);int saved=sh->status;int st=run_node(sh,n,0);sh->status=saved;return st;
 }
 static int spawn_node(struct node *n,struct iov *io,int pgid){
-    char shptr[20],nodeptr[20];ptr_text(shptr,sizeof shptr,shell_current());ptr_text(nodeptr,sizeof nodeptr,n);
-    char *av[]={"sh","--node",shptr,nodeptr,0};struct spawn sp;memset(&sp,0,sizeof sp);sp.path="/os/prog/sh";sp.name="sh";sp.argc=4;sp.argv=av;sp.pgid=pgid;
-    for (int i = 0; i < 3; i++) sp.io[i] = io ? io->f[i] : 0;
-    int fds[3]; for (int i = 0; i < 3; i++) fds[i] = sp.io[i] ? sp.io[i]->fd : -1;
-    int pid = spawn(sp.path, sp.argv, fds[0], fds[1], fds[2]);
-    if (pid > 0 && sp.pgid > 0) set_foreground(sp.pgid);
-    if(pid<0){print_err("sh","subshell",pid);return 0;}return pid;
+    char shptr[20],nodeptr[20]; ptr_text(shptr,sizeof shptr,shell_current()); ptr_text(nodeptr,sizeof nodeptr,n);
+    char *av[] = {"sh", "--node", shptr, nodeptr, 0};
+    int pid = fork_exec("/os/prog/sh", av, io, pgid);
+    if (pid < 0) { print_err("sh", "subshell", pid); return 0; }
+    return pid;
 }
-
 static int run_pipeline(struct shell *sh, struct node *p, int bg, struct prog *pg, const char *text){
     int n = 0; for (struct node *c = p->a; c; c = c->next) n++;
     int st;

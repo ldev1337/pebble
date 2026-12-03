@@ -9,7 +9,7 @@ typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t
 
 /* heap capacity for stacks, process images, and buffers */
 #define HEAP_SIZE   (60UL << 20)
-#define NFD   16
+#define NFD   K_NFD
 #define STACK_MIN  (4 * 1024)    /* floor for user stacks; programs may ask for more via PT_GNU_STACK */
 #define STACK_KERN (32 * 1024)
 
@@ -139,8 +139,11 @@ long  io_read(int fd, void *buf, size_t n);
 long  io_write(int fd, const void *buf, size_t n);
 int   io_open(const char *abs, int flags);
 int   io_close(int fd);
+int   io_dup(int o);
 int   io_dup2(int o, int n);
+long  io_lseek(int fd, long off, int whence);
 int   io_pipe(int fds[2]);
+int   io_isatty(int fd);
 int   fd_install(struct proc *p, struct fobj *f);
 void  kputs(const char *s);
 
@@ -161,7 +164,7 @@ struct task {
 struct proc {
     int pid, ppid, pgid, spawn_pgid, state, status, term, nthreads, argc;
     char name[24], cwd[128];
-    u8 *image; u64 entry; size_t stack;
+    u8 *image, *base; u64 entry, image_lo, image_hi, dyn, entry_off; size_t stack, arglen;
     int (*kfn)(int, char **);
     char **argv; void *argblk;
     struct fobj *fd[NFD];
@@ -186,7 +189,10 @@ void wake(const void *chan);
 void sleep_ms(u64 ms);
 u64  uptime_ms(void);
 int  proc_spawn(const struct spawn *sp);
-int  proc_wait(int pid, int *status, int nohang);
+int  proc_fork(void);
+int  proc_exec(const char *path, char **argv);
+int  proc_wait(int pid, int *status, int options);
+int  proc_setpgid(int pid, int pgid);
 int  proc_kill_pid(int pid, int code);
 int  proc_kill_pgid(int pgid, int code);
 void proc_exit(int code) __attribute__((noreturn));
@@ -199,7 +205,10 @@ int  sched_load(void);                           /* % busy since last call */
 struct proc *proc_by_pid(int pid);
 
 /* elf.c */
-int arch_elf_load(const char *abs, u8 **image, size_t *stack, u64 *entry);   /* stack = PT_GNU_STACK size, 0 if absent */
+int arch_elf_load(const char *abs, u8 **image, u8 **base, size_t *stack, u64 *entry, u64 *lo, u64 *hi, u64 *dyn);
+int arch_elf_clone(const struct proc *src, u8 **image, u8 **base);
+int arch_fork_stack(uintptr_t *saved_sp, uintptr_t *child_rsp, uintptr_t *parent_rsp, u8 *dst, u8 *src, size_t size);
+void arch_call_stack(uintptr_t top, void (*fn)(void *), void *arg) __attribute__((noreturn));
 
 /* procfs.c */
 void procfs_note_crash(const char *s);
