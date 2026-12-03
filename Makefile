@@ -109,7 +109,37 @@ prog-size: $(PBIN)
 
 size: image-size prog-size
 
-.PHONY: all run run-nox clean image-size prog-size size
+loc:
+	@printf "  %-42s %8s\n" "Folder (nested folders listed separately)" "LoC"; \
+	printf "  %42s %8s\n" "------------------------------------------" "--------"; \
+	git ls-files 'src/*.c' 'src/*.S' 'src/*.h' 'include/*.c' 'include/*.S' 'include/*.h' | xargs awk ' \
+	function count_line(s, i,c,n,q,has_code) { \
+		n=length(s); has_code=0; \
+		for(i=1;i<=n;i++) { \
+			c=substr(s,i,1); \
+			if(blk) { if(c=="*"&&substr(s,i+1,1)=="/") { blk=0; i++; } continue; } \
+			if(q) { if(c=="\\") { i++; continue; } if(c==q) q=0; has_code=1; continue; } \
+			if(c=="\""||c=="\x27") { q=c; has_code=1; continue; } \
+			if(c=="/"&&substr(s,i+1,1)=="/") break; \
+			if(c=="/"&&substr(s,i+1,1)=="*") { blk=1; i++; continue; } \
+			if(c!~/[ \t\r]/) has_code=1; \
+		} \
+		return has_code; \
+	} \
+	FNR==1 { \
+		blk=0; n=split(FILENAME,p,"/"); dir=p[1]; \
+		for(i=2;i<n;i++) dir=dir "/" p[i]; \
+		dirs[dir]=1; \
+	} \
+	count_line($$0) { sum[dir]++; total++; } \
+	END { \
+		for(d in dirs) printf "  %-42s %8d\n",d "/",sum[d]+0 | "sort -k1,1"; \
+		close("sort -k1,1"); \
+		printf "  %42s %8s\n","------------------------------------------","--------"; \
+		printf "  %-42s %8d\n","SUM (all tracked files)",total+0; \
+	}'
+
+.PHONY: all run run-nox clean image-size prog-size size loc
 
 $(B)/fork_stack_test: tests/fork_stack.c src/arch/$(ARCH)/ctx.S | $(B)
 	$(HOSTCC) -std=c11 -O1 -fno-omit-frame-pointer -mno-red-zone -pthread -o $@ $^
