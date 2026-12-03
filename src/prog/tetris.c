@@ -76,12 +76,12 @@ static void lock_piece(void){
 static void reset(void){ memset(board, 0, sizeof board); score = lines = level = over = paused = 0; nt = rnd(7); spawn_piece(); draw_all(); draw_next(); }
 int main(int argc, char **argv){
     (void)argc; (void)argv; int w, h; k->tty_size(&w, &h);
-    rng ^= k->clock_ticks();
+    rng ^= clock_ticks();
     if (h < 22) { printf("tetris needs a 22-row pane (you have %d). Use Ctrl-B 1 (one pane) and run again.\n", h); return 1; }
     reset(); draw_piece(0);
     unsigned long last = k->ms();
     for (;;) {
-        int key = k->pollkey();
+        int key = pollkey();
         int ow = w, oh = h; k->tty_size(&w, &h);
         if (w != ow || h != oh) { if (h < 22) { k->sleep_ms(100); continue; } draw_all(); draw_next(); if (!over) draw_piece(0); }
         if (key == 'q' || key == 'Q') break;

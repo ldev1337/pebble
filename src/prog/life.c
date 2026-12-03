@@ -80,7 +80,7 @@ static int load_file(const char *path) {
       B[r][c + 1] = (line[c] == 'O' || line[c] == '#' || line[c] == '1');
     r++;
   }
-  k->free(buf);
+  free(buf);
   reset_stats();
   return 1;
 }
@@ -102,7 +102,7 @@ static void step(void) {
 int main(int argc, char **argv) {
   int w, h;
   k->tty_size(&w, &h);
-  rng ^= k->clock_ticks();
+  rng ^= clock_ticks();
   if (h < 22 || w < 74)
     return printf("life needs at least a 74x22 pane (you have %dx%d). Use Ctrl-B 1 and run again.\n", w, h), 1;
   if (argc >= 2) {
@@ -112,7 +112,7 @@ int main(int argc, char **argv) {
 
   draw(1);
   for (unsigned long last = k->ms();;) {
-    int key = k->pollkey(), ow = w, oh = h;
+    int key = pollkey(), ow = w, oh = h;
     k->tty_size(&w, &h);
     if (w != ow || h != oh) {
       if (h < 22 || w < 74) { k->sleep_ms(100); continue; }

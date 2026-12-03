@@ -3,7 +3,7 @@
 static volatile int mutex = 1, counter, done_sem;
 static void worker(void *arg){
     int id = (int)(long)arg;
-    for (int i = 0; i < 1000; i++) { k->sem_wait(&mutex); int c = counter; if (i % 100 == 0) k->yield(); counter = c + 1; k->sem_post(&mutex); }
+    for (int i = 0; i < 1000; i++) { k->sem_wait(&mutex); int c = counter; if (i % 100 == 0) yield(); counter = c + 1; k->sem_post(&mutex); }
     printf("worker %d (tid %d) done\n", id, k->gettid()); k->sem_post(&done_sem);
 }
 int main(int argc, char **argv){

@@ -9,14 +9,14 @@ static char fname[128], msg[80], clip[256]; static int clipn;
 static void ensure_lines(int n){
     if (n <= capl) return;
     int nc = capl ? capl * 2 : 64; while (nc < n) nc *= 2;
-    L = k->realloc(L, nc * sizeof *L); for (int i = capl; i < nc; i++) { L[i].s = 0; L[i].len = L[i].cap = 0; } capl = nc;
+    L = realloc(L, nc * sizeof *L); for (int i = capl; i < nc; i++) { L[i].s = 0; L[i].len = L[i].cap = 0; } capl = nc;
 }
 static void line_set(struct line *l, const char *s, int n){
-    if (n + 1 > l->cap) { l->cap = n + 32; l->s = k->realloc(l->s, l->cap); }
+    if (n + 1 > l->cap) { l->cap = n + 32; l->s = realloc(l->s, l->cap); }
     memcpy(l->s, s, n); l->len = n; l->s[n] = 0;
 }
 static void line_ins(struct line *l, int at, char c){
-    if (l->len + 2 > l->cap) { l->cap = l->cap ? l->cap * 2 : 32; l->s = k->realloc(l->s, l->cap); }
+    if (l->len + 2 > l->cap) { l->cap = l->cap ? l->cap * 2 : 32; l->s = realloc(l->s, l->cap); }
     for (int i = l->len; i >= at; i--) l->s[i + 1] = l->s[i];
     l->s[at] = c; l->len++;
 }
@@ -26,7 +26,7 @@ static void new_line_at(int at, const char *s, int n){
     L[at].s = 0; L[at].len = L[at].cap = 0; line_set(&L[at], s, n); nl++;
 }
 static void del_line(int at){
-    k->free(L[at].s);
+    free(L[at].s);
     for (int i = at; i < nl - 1; i++) L[i] = L[i + 1];
     nl--; L[nl].s = 0; L[nl].len = L[nl].cap = 0;
     if (nl == 0) new_line_at(0, "", 0);
@@ -37,13 +37,13 @@ static void load(const char *f){
     char *p = b, *l;
     while ((l = nextline(&p))) new_line_at(nl, l, (int)strlen(l));
     if (!nl) new_line_at(0, "", 0);
-    k->free(b);
+    free(b);
 }
 static int save(void){
-    int fd = k->open(fname, O_WRONLY | O_CREAT | O_TRUNC); if (fd < 0) return fd;
+    int fd = open(fname, O_WRONLY | O_CREAT | O_TRUNC); if (fd < 0) return fd;
     long bytes = 0;
-    for (int i = 0; i < nl; i++) { if (k->write(fd, L[i].s, L[i].len) < 0 || k->write(fd, "\n", 1) < 0) { k->close(fd); return -5; } bytes += L[i].len + 1; }
-    int cr = k->close(fd); if (cr < 0) return cr; dirty = 0; return (int)bytes;
+    for (int i = 0; i < nl; i++) { if (write(fd, L[i].s, L[i].len) < 0 || write(fd, "\n", 1) < 0) { close(fd); return -5; } bytes += L[i].len + 1; }
+    int cr = close(fd); if (cr < 0) return cr; dirty = 0; return (int)bytes;
 }
 static void say(const char *m){ int i = 0; while (m[i] && i < 78) { msg[i] = m[i]; i++; } msg[i] = 0; }
 static void render(void){
@@ -67,7 +67,7 @@ static void render(void){
 }
 static int getkey_rs(void){
     int w0 = W, h0 = H;
-    for (;;) { int key = k->pollkey(); if (key >= 0) return key; int w, h; k->tty_size(&w, &h); if (w != w0 || h != h0) return -2; k->sleep_ms(15); }
+    for (;;) { int key = pollkey(); if (key >= 0) return key; int w, h; k->tty_size(&w, &h); if (w != w0 || h != h0) return -2; k->sleep_ms(15); }
 }
 static int prompt_line(const char *q, char *out, int max){
     int n = 0; out[0] = 0;
@@ -82,7 +82,7 @@ static void clamp_x(void){ if (cx > L[cy].len) cx = L[cy].len; }
 static int quit_armed;
 int main(int argc, char **argv){
     if (argc > 1) { int i = 0; while (argv[1][i] && i < 127) { fname[i] = argv[1][i]; i++; } fname[i] = 0; load(fname); } else new_line_at(0, "", 0);
-    if (fname[0]) { struct kstat st; if (k->stat(fname, &st) < 0) say("new file"); }
+    if (fname[0]) { struct kstat st; if (stat(fname, &st) < 0) say("new file"); }
     printf(CLS);
     for (;;) {
         clamp_x(); render();
@@ -126,7 +126,7 @@ int main(int argc, char **argv){
 done:
   printf(ESC "[0m" CLS);
   for (int i = 0; i < nl; i++)
-    k->free(L[i].s);
-  k->free(L);
+    free(L[i].s);
+  free(L);
   return 0;
 }

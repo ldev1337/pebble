@@ -8,5 +8,5 @@ int main(int argc, char **argv){
     char *p = b, *l; long matches = 0;
     while ((l = nextline(&p))) { int m = strstr(l, pat) != 0; if (m != inv) { matches++; if (!cnt) printf("%s\n", l); } }
     if (cnt) printf("%ld\n", matches);
-    k->free(b); return matches ? 0 : 1;
+    free(b); return matches ? 0 : 1;
 }

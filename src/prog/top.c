@@ -20,19 +20,19 @@ static void snapshot(void){
         r->prev = 0;
         for (int i = 0; i < old_nrows; i++) if (old_rows[i].tid == r->tid) { r->prev = old_rows[i].cy; break; }
     }
-    k->free(b);
+    free(b);
 }
 static unsigned long field(const char *path, const char *key){
     char *b = slurp(path, 0); unsigned long v = 0; if (!b) return 0;
     char *p = b, *l; while ((l = nextline(&p))) { char *q = l; char *kn = tok(&q); if (kn && !strcmp(kn, key)) { char *x = tok(&q); if (x) v = atoul(x, 10); break; } }
-    k->free(b); return v;
+    free(b); return v;
 }
 int main(int argc, char **argv){
     int iters = -1; if (argc > 2 && !strcmp(argv[1], "-n")) iters = atoi(argv[2]);
     snapshot(); tsc_prev = tsc_now;
     int w, h; printf(ESC "[?25l" CLS);
     for (int it = 0; iters < 0 || it < iters; it++) {
-        for (int i = 0; i < 10; i++) { int key = k->pollkey(); if (key == 'q' || key == 'Q') goto out; k->sleep_ms(iters > 0 ? 40 : 100); }
+        for (int i = 0; i < 10; i++) { int key = pollkey(); if (key == 'q' || key == 'Q') goto out; k->sleep_ms(iters > 0 ? 40 : 100); }
         snapshot();
         unsigned long dt = tsc_now - tsc_prev; tsc_prev = tsc_now; if (!dt) dt = 1;
         k->tty_size(&w, &h);

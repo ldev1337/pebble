@@ -5,5 +5,5 @@ int main(int argc, char **argv){
     char *p = b, *l; int first = 1;
     if (f[6] == 't') { l = nextline(&p); (void)l; }         /* skip the "tsc .. khz .." line */
     while ((l = nextline(&p))) { if (first) printf(ESC "[7m%s" ESC "[0m\n", l); else printf("%s\n", l); first = 0; }
-    k->free(b); return 0;
+    free(b); return 0;
 }
