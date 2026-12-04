@@ -124,16 +124,11 @@ struct fobj {
     int type, ref, flags;
     union {
         struct { struct vnode vn; u32 pos; } file;
-        int term;
+        int term; 
         struct pipe *pipe;
-        struct {
-            u8 *buf;
-            u32 pos, size, cap;
-            char *commit;
-        } mem;
+        struct { u8 *buf; u32 pos, size, cap; char *commit; } mem;
     } u;
 };
-
 struct fobj *fo_new(int type);
 struct fobj *fo_ref(struct fobj *f);
 struct proc;
