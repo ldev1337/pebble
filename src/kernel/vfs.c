@@ -53,31 +53,31 @@ int vfs_open(const char *abs, int flags, struct fobj **out){
     if (m->ops->snapshot) {                                   /* /proc/... */
         if (wr) return E_ROFS;
         if (r) return r;
-        if (vn.type == KT_DIR) { f = fo_new(F_FILE); if (!f) return E_NFILE; f->vn = vn; *out = f; return 0; }
+        if (vn.type == KT_DIR) { f = fo_new(F_FILE); if (!f) return E_NFILE; f->u.file.vn = vn; *out = f; return 0; }
         size_t n; char *buf = m->ops->snapshot(rel, &n); if (!buf) return E_NOMEM;
         f = fo_new(F_MEM); if (!f) { kfree(buf); return E_NFILE; }
-        f->buf = (u8 *)buf; f->size = (u32)n; f->cap = (u32)n; *out = f; return 0;
+        f->u.mem.buf = (u8 *)buf; f->u.mem.size = (u32)n; f->u.mem.cap = (u32)n; *out = f; return 0;
     }
     if (r && !(r == E_NOENT && (flags & O_CREAT))) return r;
     if (wr && !r && vn.type == KT_DIR) return E_ISDIR;
-    if (!wr) { if (r) return r; f = fo_new(F_FILE); if (!f) return E_NFILE; f->vn = vn; *out = f; return 0; }
+    if (!wr) { if (r) return r; f = fo_new(F_FILE); if (!f) return E_NFILE; f->u.file.vn = vn; *out = f; return 0; }
     if (m->ops->commit) {                                      /* SlabFS: buffer in RAM, write back on close */
         char par[128]; struct vnode pv; parent_of(abs, par);
         if (r && (vfs_stat(par, &pv) || pv.type != KT_DIR)) return E_NOENT;
         f = fo_new(F_MEM); if (!f) return E_NFILE;
         f->flags = O_WRONLY | (flags & O_APPEND);
         if (!r && !(flags & O_TRUNC) && vn.size) {
-            f->buf = kmalloc(vn.size + 1); f->cap = vn.size + 1;
-            if (!f->buf || vfs_pread(&vn, 0, f->buf, vn.size) != (long)vn.size) { kfree(f->buf); f->type = F_NONE; f->ref = 0; return E_IO; }
-            f->size = vn.size;
+            f->u.mem.buf = kmalloc(vn.size + 1); f->u.mem.cap = vn.size + 1;
+            if (!f->u.mem.buf || vfs_pread(&vn, 0, f->u.mem.buf, vn.size) != (long)vn.size) { kfree(f->u.mem.buf); f->type = F_NONE; f->ref = 0; return E_IO; }
+            f->u.mem.size = vn.size;
         }
-        if ((f->commit = kmalloc(strlen(abs) + 1))) strlcpy(f->commit, abs, strlen(abs) + 1);
-        f->pos = f->size; *out = f; return 0;
+        if ((f->u.mem.commit = kmalloc(strlen(abs) + 1))) strlcpy(f->u.mem.commit, abs, strlen(abs) + 1);
+        f->u.mem.pos = f->u.mem.size; *out = f; return 0;
     }
     if (r) { if (!m->ops->create) return E_ROFS; r = m->ops->create(m, rel, &vn); if (r) return r; }
     if ((flags & O_TRUNC) && m->ops->truncate) { r = m->ops->truncate(&vn); if (r) return r; vn.size = 0; }
     f = fo_new(F_FILE); if (!f) return E_NFILE;
-    f->vn = vn; f->flags = O_WRONLY | (flags & O_APPEND); f->pos = (flags & O_APPEND) ? vn.size : 0; *out = f; return 0;
+    f->u.file.vn = vn; f->flags = O_WRONLY | (flags & O_APPEND); f->u.file.pos = (flags & O_APPEND) ? vn.size : 0; *out = f; return 0;
 }
 int vfs_readdir(const char *abs, int idx, struct kdirent *d){
     const char *rel; struct mount *m = find_mount(abs, &rel);

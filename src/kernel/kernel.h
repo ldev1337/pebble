@@ -122,11 +122,18 @@ enum { F_NONE, F_FILE, F_TTY, F_PIPE_R, F_PIPE_W, F_MEM };
 struct pipe;
 struct fobj {
     int type, ref, flags;
-    struct vnode vn; u32 pos;                    /* F_FILE */
-    int term;                                    /* F_TTY */
-    struct pipe *pipe;                           /* F_PIPE_* */
-    u8 *buf; u32 size, cap; char *commit;        /* F_MEM (commit = write-back path) */
+    union {
+        struct { struct vnode vn; u32 pos; } file;
+        int term;
+        struct pipe *pipe;
+        struct {
+            u8 *buf;
+            u32 pos, size, cap;
+            char *commit;
+        } mem;
+    } u;
 };
+
 struct fobj *fo_new(int type);
 struct fobj *fo_ref(struct fobj *f);
 struct proc;

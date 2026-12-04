@@ -228,7 +228,7 @@ int proc_spawn(const struct spawn *sp){
     int r = proc_args(p, sp->argc, sp->argv);
     if (r) { p->ppid = 0; proc_finish(p, 1); return r; }
     for (int i = 0; i < 3; i++) { struct fobj *f = sp->io[i] ? sp->io[i] : par->fd[i]; if (f) p->fd[i] = fo_ref(f); }
-    if (p->fd[0] && p->fd[0]->type == F_TTY) p->term = p->fd[0]->term;
+    if (p->fd[0] && p->fd[0]->type == F_TTY) p->term = p->fd[0]->u.term;
     p->state = P_RUN;
     int err = 0;
     if (!task_new(p, sp->path ? api_proc_main : kproc_main, p, sp->path != 0, sp->name, &err)) {

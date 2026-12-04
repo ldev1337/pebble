@@ -1,7 +1,7 @@
 #include "kernel.h"
 static void spawn_shell(int t){
     char tn[2] = { (char)('0' + t), 0 }; char *av[3] = { "sh", tn, 0 };
-    struct fobj *tty = fo_new(F_TTY); tty->term = t;
+    struct fobj *tty = fo_new(F_TTY); tty->u.term = t;
     struct spawn sp; memset(&sp, 0, sizeof sp);
     sp.path = "/os/prog/sh"; sp.name = "sh"; sp.argc = 2; sp.argv = av;
     sp.io[0] = sp.io[1] = sp.io[2] = tty;
