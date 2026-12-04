@@ -7,6 +7,7 @@ struct fobj { int fd, refs, own; };
 #define printf(...) k->printf(__VA_ARGS__)
 #define puts(s) k->puts(s)
 #define putchar(c) k->putc(c)
+static inline uint32_t api_version(void){ return k->version; }
 #define ESC "\x1b"
 #define CLS ESC "[2J" ESC "[H"
 int main(int argc, char **argv);
@@ -65,15 +66,24 @@ static inline long write(int fd, const void *b, size_t n){ return k->write(fd, b
 static inline int pipe(int fds[2]){ return k->pipe(fds); }
 static inline int readdir(const char *p, int i, struct kdirent *d){ return k->readdir(p, i, d); }
 static inline int stat(const char *p, struct kstat *st){ return k->stat(p, st); }
+static inline int mkdir(const char *p){ return k->mkdir(p); }
 static inline int abspath(const char *p, char *out, size_t n){ return k->abspath(p, out, n); }
 static inline int getkey(void){ return k->getkey(); }
 static inline int pollkey(void){ return k->pollkey(); }
+static inline void tty_size(int *w, int *h){ k->tty_size(w, h); }
+static inline uint64_t ms(void){ return k->ms(); }
 static inline uint64_t clock_ticks(void){ return k->clock_ticks(); }
 static inline uint64_t clock_khz(void){ return k->clock_khz(); }
 static inline void yield(void){ k->yield(); }
+static inline void sleep_ms(unsigned ms){ k->sleep_ms(ms); }
 static inline int spawn(const char *p, char **av, int f0, int f1, int f2){ return k->spawn(p, av, f0, f1, f2); }
 static inline int wait(int pid, int *st){ return k->wait(pid, st); }
 static inline int kill(int pid){ return k->kill(pid); }
+static inline int gettid(void){ return k->gettid(); }
+static inline int thread_create(void (*fn)(void *), void *arg){ return k->thread_create(fn, arg); }
+static inline int thread_join(int tid){ return k->thread_join(tid); }
+static inline void sem_wait(volatile int *s){ k->sem_wait(s); }
+static inline void sem_post(volatile int *s){ k->sem_post(s); }
 static inline int vfs_abspath(const char *cwd, const char *p, char *out, size_t n){ (void)cwd; return abspath(p, out, n); }
 static inline int vfs_stat(const char *p, struct vnode *vn){ return stat(p, (struct kstat *)vn); }
 static inline int vfs_readdir(const char *p, int i, struct kdirent *d){ return readdir(p, i, d); }
@@ -101,18 +111,13 @@ static inline char *readfd(int fd, size_t *len){
     }
     b[n] = 0; if (len) *len = n; return b;
 }
-static inline char *slurp(const char *path, size_t *len){
-    int fd = k->open(path, O_RDONLY); if (fd < 0) return 0;
-    char *b = readfd(fd, len); k->close(fd); return b;
-}
+static inline char *slurp(const char *path, size_t *len){int fd = k->open(path, O_RDONLY); if (fd < 0) return 0; char *b = readfd(fd, len); k->close(fd); return b;}
+static inline char *nextline(char **p){char *s = *p; if (!*s) return 0; char *e = s; while (*e && *e != '\n') e++; if (*e) *e++ = 0; *p = e; return s;}
 /* next whitespace separated token from *p; returns 0 at end */
 static inline char *tok(char **p){
     char *s = *p; while (*s == ' ' || *s == '\t') s++; if (!*s || *s == '\n') { *p = s; return 0; }
     char *e = s; while (*e && *e != ' ' && *e != '\t' && *e != '\n') e++;
     if (*e) *e++ = 0; *p = e; return s;
 }
-static inline char *nextline(char **p){
-    char *s = *p; if (!*s) return 0; char *e = s; while (*e && *e != '\n') e++;
-    if (*e) *e++ = 0; *p = e; return s;
-}
+
 #endif

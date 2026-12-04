@@ -101,7 +101,7 @@ static void step(void) {
 
 int main(int argc, char **argv) {
   int w, h;
-  k->tty_size(&w, &h);
+  tty_size(&w, &h);
   rng ^= clock_ticks();
   if (h < 22 || w < 74)
     return printf("life needs at least a 74x22 pane (you have %dx%d). Use Ctrl-B 1 and run again.\n", w, h), 1;
@@ -111,15 +111,15 @@ int main(int argc, char **argv) {
   } else load_preset(3);
 
   draw(1);
-  for (unsigned long last = k->ms();;) {
+  for (unsigned long last = ms();;) {
     int key = pollkey(), ow = w, oh = h;
-    k->tty_size(&w, &h);
+    tty_size(&w, &h);
     if (w != ow || h != oh) {
-      if (h < 22 || w < 74) { k->sleep_ms(100); continue; }
+      if (h < 22 || w < 74) { sleep_ms(100); continue; }
       draw(1);
     }
     if (key == 'q' || key == 'Q') break;
-    if (key == 'p' || key == 'P') { paused = !paused; draw_stats(); last = k->ms(); }
+    if (key == 'p' || key == 'P') { paused = !paused; draw_stats(); last = ms(); }
     else if (key == '+' || key == '=') { if (delay_ms > 30) delay_ms -= 20; draw_stats(); }
     else if (key == '-' || key == '_') { if (delay_ms < 800) delay_ms += 20; draw_stats(); }
     else if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN) {
@@ -131,14 +131,14 @@ int main(int argc, char **argv) {
       alive += (B[cy][cx] ^= 1) ? 1 : -1;
       draw_cell(cy, cx); printf(ESC "[0m"); draw_stats();
     } else if (key == 'n' || key == 'N') { paused = 1; step(); draw(0); }
-    else if (key >= '1' && key <= '3') { load_preset(key - '0'); draw(0); last = k->ms(); }
+    else if (key >= '1' && key <= '3') { load_preset(key - '0'); draw(0); last = ms(); }
     else if (key == 'r' || key == 'R') {
       for (int r = 0; r < BH; r++) for (int c = 0; c < BW; c++) B[r][c] = rnd(4) == 0;
-      reset_stats(); draw(0); last = k->ms();
+      reset_stats(); draw(0); last = ms();
     } else if (key == 'c' || key == 'C') { memset(B, 0, sizeof B); gen = alive = 0; paused = 1; draw(0); }
 
-    if (!paused && k->ms() - last >= (unsigned long)delay_ms) { last = k->ms(); step(); draw(0); }
-    k->sleep_ms(10);
+    if (!paused && ms() - last >= (unsigned long)delay_ms) { last = ms(); step(); draw(0); }
+    sleep_ms(10);
   }
   printf(ESC "[?25h" ESC "[0m" CLS "Thanks for playing! Generations: %d, alive: %d.\n", gen, alive);
   return 0;

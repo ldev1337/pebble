@@ -47,7 +47,7 @@ static int save(void){
 }
 static void say(const char *m){ int i = 0; while (m[i] && i < 78) { msg[i] = m[i]; i++; } msg[i] = 0; }
 static void render(void){
-    k->tty_size(&W, &H); int rows = H - 1;
+    tty_size(&W, &H); int rows = H - 1;
     if (cy < ty) ty = cy; if (cy >= ty + rows) ty = cy - rows + 1;
     int vcx = 0; for (int i = 0; i < cx && i < L[cy].len; i++) vcx++;
     if (vcx < tx) tx = vcx; if (vcx >= tx + W) tx = vcx - W + 1;
@@ -67,13 +67,13 @@ static void render(void){
 }
 static int getkey_rs(void){
     int w0 = W, h0 = H;
-    for (;;) { int key = pollkey(); if (key >= 0) return key; int w, h; k->tty_size(&w, &h); if (w != w0 || h != h0) return -2; k->sleep_ms(15); }
+    for (;;) { int key = pollkey(); if (key >= 0) return key; int w, h; tty_size(&w, &h); if (w != w0 || h != h0) return -2; sleep_ms(15); }
 }
 static int prompt_line(const char *q, char *out, int max){
     int n = 0; out[0] = 0;
     for (;;) {
         printf(ESC "[%d;1H" ESC "[7m %s%s" ESC "[K" ESC "[0m", H, q, out);
-        int key = getkey_rs(); if (key == -2) { k->tty_size(&W, &H); continue; }
+        int key = getkey_rs(); if (key == -2) { tty_size(&W, &H); continue; }
         if (key == '\n') return n; if (key == 27 || key == 3) return -1;
         if (key == '\b' && n) out[--n] = 0; else if (key >= 32 && key < 127 && n < max - 1) { out[n++] = (char)key; out[n] = 0; }
     }

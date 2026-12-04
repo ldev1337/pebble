@@ -32,10 +32,10 @@ int main(int argc, char **argv){
     snapshot(); tsc_prev = tsc_now;
     int w, h; printf(ESC "[?25l" CLS);
     for (int it = 0; iters < 0 || it < iters; it++) {
-        for (int i = 0; i < 10; i++) { int key = pollkey(); if (key == 'q' || key == 'Q') goto out; k->sleep_ms(iters > 0 ? 40 : 100); }
+        for (int i = 0; i < 10; i++) { int key = pollkey(); if (key == 'q' || key == 'Q') goto out; sleep_ms(iters > 0 ? 40 : 100); }
         snapshot();
         unsigned long dt = tsc_now - tsc_prev; tsc_prev = tsc_now; if (!dt) dt = 1;
-        k->tty_size(&w, &h);
+        tty_size(&w, &h);
         unsigned long idle = 0;
         for (int i = 0; i < nrows; i++) if (rows[i].tid == 0) idle = rows[i].cy - rows[i].prev;
         unsigned long mu = field("/proc/mem", "heap_used"), mt = field("/proc/mem", "heap_total"), cs = field("/proc/cpu", "ctx_switches");

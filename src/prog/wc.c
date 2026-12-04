@@ -5,5 +5,5 @@ int main(int argc, char **argv){
     long lines = 0, words = 0; int in = 0;
     for (size_t i = 0; i < n; i++) { if (b[i] == '\n') lines++; int sp = b[i] == ' ' || b[i] == '\n' || b[i] == '\t'; if (!sp && !in) words++; in = !sp; }
     printf("%ld %ld %lu%s%s\n", lines, words, (unsigned long)n, argc > 1 ? " " : "", argc > 1 ? argv[1] : "");
-    k->free(b); return 0;
+    free(b); return 0;
 }

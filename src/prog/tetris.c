@@ -75,24 +75,24 @@ static void lock_piece(void){
 }
 static void reset(void){ memset(board, 0, sizeof board); score = lines = level = over = paused = 0; nt = rnd(7); spawn_piece(); draw_all(); draw_next(); }
 int main(int argc, char **argv){
-    (void)argc; (void)argv; int w, h; k->tty_size(&w, &h);
+    (void)argc; (void)argv; int w, h; tty_size(&w, &h);
     rng ^= clock_ticks();
     if (h < 22) { printf("tetris needs a 22-row pane (you have %d). Use Ctrl-B 1 (one pane) and run again.\n", h); return 1; }
     reset(); draw_piece(0);
-    unsigned long last = k->ms();
+    unsigned long last = ms();
     for (;;) {
         int key = pollkey();
-        int ow = w, oh = h; k->tty_size(&w, &h);
-        if (w != ow || h != oh) { if (h < 22) { k->sleep_ms(100); continue; } draw_all(); draw_next(); if (!over) draw_piece(0); }
+        int ow = w, oh = h; tty_size(&w, &h);
+        if (w != ow || h != oh) { if (h < 22) { sleep_ms(100); continue; } draw_all(); draw_next(); if (!over) draw_piece(0); }
         if (key == 'q' || key == 'Q') break;
         if (over) {
             printf(ESC "[8;6H" ESC "[41;1;37m  GAME  OVER  " ESC "[0m" ESC "[9;6H" ESC "[1mr = restart, q = quit" ESC "[0m");
-            if (key == 'r' || key == 'R') { reset(); draw_piece(0); last = k->ms(); } else k->sleep_ms(30);
+            if (key == 'r' || key == 'R') { reset(); draw_piece(0); last = ms(); } else sleep_ms(30);
             continue;
         }
         if (key == 'p' || key == 'P') { paused = !paused; printf(ESC "[8;8H" ESC "[1;33m%s" ESC "[0m", paused ? " PAUSED " : "        "); 
             if (!paused) for (int c = 0; c < BW; c++) draw_cell(3, c, board[3][c]); }
-        if (paused) { k->sleep_ms(30); last = k->ms(); continue; }
+        if (paused) { sleep_ms(30); last = ms(); continue; }
         int moved = 0, nx = px, nr = pr, ny = py;
         if (key == KEY_LEFT) nx--; else if (key == KEY_RIGHT) nx++;
         else if (key == KEY_UP) nr = (pr + 1) & 3;
@@ -102,13 +102,13 @@ int main(int argc, char **argv){
         if ((nx != px || nr != pr || ny != py) && fits(pt, nr, nx, ny)) { draw_piece(1); px = nx; pr = nr; py = ny; moved = 1; }
         int interval = 600 - level * 50; if (interval < 80) interval = 80;
         int hard = key == ' ';
-        if (hard || k->ms() - last >= (unsigned long)interval) {
-            last = k->ms();
+        if (hard || ms() - last >= (unsigned long)interval) {
+            last = ms();
             if (!hard && fits(pt, pr, px, py + 1)) { draw_piece(1); py++; moved = 1; }
             else if (hard || !fits(pt, pr, px, py + 1)) { draw_piece(0); lock_piece(); spawn_piece(); draw_next(); draw_stats(); if (!over) draw_piece(0); continue; }
         }
         if (moved) { draw_piece(0); draw_stats(); }
-        k->sleep_ms(10);
+        sleep_ms(10);
     }
     printf(ESC "[?25h" ESC "[0m" CLS);
     printf("Thanks for playing! Score %d, lines %d.\n", score, lines);

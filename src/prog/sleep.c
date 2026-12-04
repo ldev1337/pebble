@@ -5,5 +5,5 @@ int main(int argc, char **argv){
     while (*p >= '0' && *p <= '9') ms = ms * 10 + (*p++ - '0');
     ms *= 1000;
     if (*p == '.') { p++; unsigned mul = 100; while (*p >= '0' && *p <= '9' && mul) { frac += (*p++ - '0') * mul; mul /= 10; } }
-    (void)div; k->sleep_ms(ms + frac); return 0;
+    (void)div; sleep_ms(ms + frac); return 0;
 }
