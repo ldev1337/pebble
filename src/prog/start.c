@@ -3,4 +3,4 @@
 #undef printf
 const struct kapi *k;
 __attribute__((section(".text._start")))
-int _start(int argc, char **argv, const struct kapi *api){ k = api; return main(argc, argv); }
+i32 _start(i32 argc, char **argv, const struct kapi *api){ k = api; return main(argc, argv); }

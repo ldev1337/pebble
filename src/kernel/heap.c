@@ -7,7 +7,7 @@
 #define NBINS 32
 
 typedef struct hblk {
-  size_t size, prev_size;
+  usize size, prev_size;
   struct hblk *next, *prev;
   u32 magic, flags;
   u64 pad;
@@ -19,10 +19,10 @@ static hblk *bins[NBINS];
 static u32 binmap;
 static u64 lo, hi;
 
-static inline size_t up(size_t n) { return (n + 15) & ~15UL; }
+static inline usize up(usize n) { return (n + 15) & ~15UL; }
 
-static inline int bidx(size_t n) {
-  int i = 63 - __builtin_clzll((u64)(n >> 4) | 1);
+static inline i32 bidx(usize n) {
+  i32 i = 63 - __builtin_clzll((u64)(n >> 4) | 1);
   return i < NBINS ? i : NBINS - 1;
 }
 
@@ -33,7 +33,7 @@ static inline void sync_nxt(hblk *b) {
   if ((u64)n < hi) n->prev_size = b->size;
 }
 
-static inline int ok(hblk *b) {
+static inline i32 ok(hblk *b) {
   u64 a = (u64)b;
   return lo && a >= lo && a <= hi - HDR && !((a - lo) & 15) &&
          b->magic == MAGIC && b->size >= ALIGN && !(b->size & 15) &&
@@ -47,28 +47,28 @@ static inline hblk *hdr_of(void *p) {
 }
 
 static void ins(hblk *b) {
-  int i = bidx(b->size);
+  i32 i = bidx(b->size);
   b->flags = FREE, b->prev = 0;
   if ((b->next = bins[i])) b->next->prev = b;
   bins[i] = b, binmap |= 1u << i;
 }
 
 static void rem(hblk *b) {
-  int i = bidx(b->size);
+  i32 i = bidx(b->size);
   *(b->prev ? &b->prev->next : &bins[i]) = b->next;
   if (b->next) b->next->prev = b->prev;
   if (!bins[i]) binmap &= ~(1u << i);
   b->next = b->prev = 0, b->flags = 0;
 }
 
-static void split(hblk *b, size_t n) {
+static void split(hblk *b, usize n) {
   if (b->size < n + HDR + ALIGN) return;
   hblk *r = (hblk *)((u8 *)(b + 1) + n);
   *r = (hblk){.size = b->size - n - HDR, .prev_size = n, .magic = MAGIC};
   b->size = n, sync_nxt(r), ins(r);
 }
 
-static int merge_nxt(hblk *b, size_t need) {
+static i32 merge_nxt(hblk *b, usize need) {
   hblk *n = nxt(b);
   if ((u64)n >= hi || !ok(n) || !(n->flags & FREE) || b->size + HDR + n->size < need)
     return 0;
@@ -76,11 +76,11 @@ static int merge_nxt(hblk *b, size_t need) {
   return 1;
 }
 
-void heap_init(void *base, size_t sz) {
+void heap_init(void *base, usize sz) {
   memset(bins, 0, sizeof(bins));
   binmap = lo = hi = 0;
   u64 raw = (u64)base;
-  size_t skip = (size_t)(-raw & 15);
+  usize skip = (usize)(-raw & 15);
   if (sz > (u64)-1 - raw || skip >= sz) return;
   sz = (sz - skip) & ~15UL;
   if (sz < HDR + ALIGN) return;
@@ -90,8 +90,8 @@ void heap_init(void *base, size_t sz) {
   ins(b);
 }
 
-void *kmalloc(size_t n) {
-  if (!n || n > (size_t)-1 - 15) return 0;
+void *kmalloc(usize n) {
+  if (!n || n > (usize)-1 - 15) return 0;
   n = up(n);
   for (u32 m = binmap & (~0u << bidx(n)); m; m &= m - 1)
     for (hblk *b = bins[__builtin_ctz(m)]; b; b = b->next)
@@ -113,24 +113,24 @@ void kfree(void *p) {
   ins(b);
 }
 
-void *kcalloc(size_t n, size_t m) {
-  if (m && n > (size_t)-1 / m) return 0;
+void *kcalloc(usize n, usize m) {
+  if (m && n > (usize)-1 / m) return 0;
   void *p = kmalloc(n *= m);
   return p ? memset(p, 0, n) : 0;
 }
 
-void *krealloc(void *p, size_t n) {
+void *krealloc(void *p, usize n) {
   if (!p) return kmalloc(n);
   if (!n) return kfree(p), (void *)0;
   hblk *b = hdr_of(p);
-  if (!b || n > (size_t)-1 - 15) return 0;
+  if (!b || n > (usize)-1 - 15) return 0;
   n = up(n);
   if (b->size >= n || merge_nxt(b, n)) return split(b, n), p;
   void *q = kmalloc(n);
   return q ? memcpy(q, p, b->size), kfree(p), q : 0;
 }
 
-void heap_stats(size_t *used, size_t *freeb, size_t *blocks) {
+void heap_stats(usize *used, usize *freeb, usize *blocks) {
   *used = *freeb = *blocks = 0;
   for (u64 a = lo; a && a < hi; ++*blocks) {
     hblk *b = (hblk *)a;

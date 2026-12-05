@@ -53,69 +53,69 @@
 #define KEY_INS 0x109
 #define KEY_F1 0x110              /* F1..F10 = 0x110..0x119 */
 
-struct kdirent { char name[40]; uint32_t size; uint8_t type; };
-struct kstat   { uint32_t size; uint8_t type; };
+struct kdirent { char name[40]; u32 size; u8 type; };
+struct kstat   { u32 size; u8 type; };
 
 struct kapi {
-    uint32_t version;
+    u32 version;
     /* stdio (fd 1) */
-    void   (*putc)(int c);
+    void   (*putc)(i32 c);
     void   (*puts)(const char *s);
-    int    (*printf)(const char *fmt, ...);
+    i32    (*printf)(const char *fmt, ...);
     /* file descriptors */
-    long   (*read)(int fd, void *buf, size_t n);
-    long   (*write)(int fd, const void *buf, size_t n);
-    int    (*open)(const char *path, int flags);          /* relative to cwd; <0 = -errno */
-    int    (*close)(int fd);
-    int    (*dup2)(int oldfd, int newfd);
-    int    (*pipe)(int fds[2]);
+    i64   (*read)(i32 fd, void *buf, usize n);
+    i64   (*write)(i32 fd, const void *buf, usize n);
+    i32    (*open)(const char *path, i32 flags);          /* relative to cwd; <0 = -errno */
+    i32    (*close)(i32 fd);
+    i32    (*dup2)(i32 oldfd, i32 newfd);
+    i32    (*pipe)(i32 fds[2]);
     /* filesystem */
-    int    (*readdir)(const char *path, int idx, struct kdirent *d);
-    int    (*stat)(const char *path, struct kstat *st);
-    int    (*mkdir)(const char *path);
-    int    (*unlink)(const char *path);
-    int    (*abspath)(const char *p, char *out, size_t n);
+    i32    (*readdir)(const char *path, i32 idx, struct kdirent *d);
+    i32    (*stat)(const char *path, struct kstat *st);
+    i32    (*mkdir)(const char *path);
+    i32    (*unlink)(const char *path);
+    i32    (*abspath)(const char *p, char *out, usize n);
     const char *(*getenv)(const char *name);
     /* memory */
-    void  *(*malloc)(size_t n);
+    void  *(*malloc)(usize n);
     void   (*free)(void *p);
-    void  *(*realloc)(void *p, size_t n);
+    void  *(*realloc)(void *p, usize n);
     /* terminal */
-    int    (*getkey)(void);                               /* blocking raw key */
-    int    (*pollkey)(void);                              /* -1 if none */
-    void   (*tty_size)(int *w, int *h);
+    i32    (*getkey)(void);                               /* blocking raw key */
+    i32    (*pollkey)(void);                              /* -1 if none */
+    void   (*tty_size)(i32 *w, i32 *h);
     /* time */
-    uint64_t (*ms)(void);                                 /* since boot */
-    uint64_t (*clock_ticks)(void);
-    uint64_t (*clock_khz)(void);
-    void   (*sleep_ms)(unsigned ms);
+    u64 (*ms)(void);                                 /* since boot */
+    u64 (*clock_ticks)(void);
+    u64 (*clock_khz)(void);
+    void   (*sleep_ms)(u32 ms);
     void   (*yield)(void);
     /* processes */
-    int    (*getpid)(void);
-    int    (*gettid)(void);
-    int    (*spawn)(const char *path, char **argv, int fd0, int fd1, int fd2); /* -1 = inherit */
-    int    (*wait)(int pid, int *status);
-    int    (*kill)(int pid);
-    void   (*exit)(int code);
+    i32    (*getpid)(void);
+    i32    (*gettid)(void);
+    i32    (*spawn)(const char *path, char **argv, i32 fd0, i32 fd1, i32 fd2); /* -1 = inherit */
+    i32    (*wait)(i32 pid, i32 *status);
+    i32    (*kill)(i32 pid);
+    void   (*exit)(i32 code);
     /* threads + sync */
-    int    (*thread_create)(void (*fn)(void *), void *arg);
-    int    (*thread_join)(int tid);
+    i32    (*thread_create)(void (*fn)(void *), void *arg);
+    i32    (*thread_join)(i32 tid);
     void   (*thread_exit)(void);
-    void   (*sem_wait)(volatile int *s);
-    void   (*sem_post)(volatile int *s);
-    const char *(*strerror)(int e);
-    int    (*chdir)(const char *path);
-    void   (*set_foreground)(int pid);
+    void   (*sem_wait)(volatile i32 *s);
+    void   (*sem_post)(volatile i32 *s);
+    const char *(*strerror)(i32 e);
+    i32    (*chdir)(const char *path);
+    void   (*set_foreground)(i32 pid);
     /* process model: fork returns child pid in parent, 0 in child; exec replaces this image */
-    int    (*fork)(void);
-    int    (*exec)(const char *path, char **argv);
-    int    (*waitpid)(int pid, int *status, int options); /* pid=-1: any; 0: current group; <-1: group; WNOHANG */
-    int    (*getppid)(void);
-    int    (*getpgrp)(void);
-    int    (*setpgid)(int pid, int pgid);
-    int    (*isatty)(int fd);
-    int    (*getcwd)(char *buf, size_t n);
-    int    (*dup)(int fd);
-    long   (*lseek)(int fd, long off, int whence);
+    i32    (*fork)(void);
+    i32    (*exec)(const char *path, char **argv);
+    i32    (*waitpid)(i32 pid, i32 *status, i32 options); /* pid=-1: any; 0: current group; <-1: group; WNOHANG */
+    i32    (*getppid)(void);
+    i32    (*getpgrp)(void);
+    i32    (*setpgid)(i32 pid, i32 pgid);
+    i32    (*isatty)(i32 fd);
+    i32    (*getcwd)(char *buf, usize n);
+    i32    (*dup)(i32 fd);
+    i64   (*lseek)(i32 fd, i64 off, i32 whence);
 };
 #endif

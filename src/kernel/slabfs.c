@@ -14,7 +14,7 @@ static u8 *cget(u32 blk, u32 vlen){
     if (block_read(blk, secs, d)) { cm[ix].len = 0; return 0; }
     cm[ix].lba = blk; cm[ix].len = secs * 512; return d;
 }
-static struct { char dir[SLAB_PATH_MAX]; int idx, ok; u32 slot; } rd;   /* readdir resume point */
+static struct { char dir[SLAB_PATH_MAX]; i32 idx, ok; u32 slot; } rd;   /* readdir resume point */
 
 static void head(void){                                      /* log head = end of highest live extent */
     u32 end = sb.data_lba; nlive = 0;
@@ -24,11 +24,11 @@ static void head(void){                                      /* log head = end o
     }
     sb.free_lba = end;
 }
-int slabfs_mount(void){
+i32 slabfs_mount(void){
     if (block_read(SLAB_SB_LBA, 1, sbsec)) return E_IO;
     memcpy(&sb, sbsec, sizeof sb);
     if (sb.magic != SLAB_MAGIC) return E_INVAL;
-    size_t bytes = (size_t)sb.table_slots * SLAB_ENT_SIZE;
+    usize bytes = (usize)sb.table_slots * SLAB_ENT_SIZE;
     tab = kmalloc(bytes); cd = kmalloc(CB * 4096); if (!tab || !cd) return E_NOMEM;
     if (block_read(sb.table_lba, (u32)(bytes / 512), tab)) return E_IO;
     mask = sb.table_slots - 1; head();
@@ -44,54 +44,54 @@ static struct slab_ent *find(const char *p){
     }
     return 0;
 }
-static int s_lookup(struct mount *m, const char *rel, struct vnode *o){
+static i32 s_lookup(struct mount *m, const char *rel, struct vnode *o){
     if (rel[0] == '/' && !rel[1]) { *o = (struct vnode){ m, 0, 0, -1, KT_DIR }; return 0; }
     struct slab_ent *e = find(rel);
     if (!e) return E_NOENT;
-    *o = (struct vnode){ m, e->size, e->lba, (int)(e - tab), e->type == SLAB_T_DIR ? KT_DIR : KT_FILE };
+    *o = (struct vnode){ m, e->size, e->lba, (i32)(e - tab), e->type == SLAB_T_DIR ? KT_DIR : KT_FILE };
     return 0;
 }
-static long s_read(const struct vnode *v, u64 off, void *buf, size_t n){
+static i64 s_read(const struct vnode *v, u64 off, void *buf, usize n){
     static u8 bounce[512];
     if (off >= v->size) return 0;
     if (n > v->size - off) n = v->size - off;
-    u8 *d = buf; size_t done = 0;
+    u8 *d = buf; usize done = 0;
     if (n < 16384) {                                         /* small read: through the block cache */
         while (n) {
             u32 bo = off & 4095, base = off & ~4095u, vl = v->size - base; if (vl > 4096) vl = 4096;
-            u8 *c = cget(v->lba + base / 512, vl); if (!c) return done ? (long)done : E_IO;
-            size_t k = 4096 - bo; if (k > n) k = n;
+            u8 *c = cget(v->lba + base / 512, vl); if (!c) return done ? (i64)done : E_IO;
+            usize k = 4096 - bo; if (k > n) k = n;
             memcpy(d, c + bo, k); d += k; off += (u32)k; n -= k; done += k;
         }
-        return (long)done;
+        return (i64)done;
     }
     u32 lba = v->lba + off / 512, so = off % 512;            /* bulk read: straight into the caller's buffer */
     if (so) {
         if (block_read(lba, 1, bounce)) return E_IO;
-        size_t c = 512 - so; if (c > n) c = n;
+        usize c = 512 - so; if (c > n) c = n;
         memcpy(d, bounce + so, c); d += c; done += c; n -= c; lba++;
     }
     while (n >= 512) {
-        size_t s = n / 512; if (s > 128) s = 128;
+        usize s = n / 512; if (s > 128) s = 128;
         if (block_read(lba, (u32)s, d)) return E_IO;
         d += s * 512; done += s * 512; n -= s * 512; lba += (u32)s;
     }
     if (n) { if (block_read(lba, 1, bounce)) return E_IO; memcpy(d, bounce, n); done += n; }
-    return (long)done;
+    return (i64)done;
 }
-static int is_child(const char *p, const char *dir){
-    size_t dl = strlen(dir);
+static i32 is_child(const char *p, const char *dir){
+    usize dl = strlen(dir);
     if (dl == 1) return p[0] == '/' && p[1] && !strchr(p + 1, '/');
     return !strncmp(p, dir, dl) && p[dl] == '/' && p[dl + 1] && !strchr(p + dl + 1, '/');
 }
-static int s_readdir(struct mount *m, const char *rel, int idx, struct kdirent *d){
+static i32 s_readdir(struct mount *m, const char *rel, i32 idx, struct kdirent *d){
     (void)m;
     if (!(rel[0] == '/' && !rel[1])) {
         const struct slab_ent *e = find(rel);
         if (!e) return E_NOENT;
         if (e->type != SLAB_T_DIR) return E_NOTDIR;
     }
-    u32 i = 0; int k = 0;
+    u32 i = 0; i32 k = 0;
     if (rd.ok && idx > 0 && idx == rd.idx + 1 && !strcmp(rd.dir, rel)) { i = rd.slot + 1; k = idx; }   /* resume: ls is O(n) */
     for (; i < sb.table_slots; i++) {
         const struct slab_ent *e = &tab[i];
@@ -106,11 +106,11 @@ static int s_readdir(struct mount *m, const char *rel, int idx, struct kdirent *
 }
 
 /* ---- writing ---- */
-static int flush_slot(struct slab_ent *e){
+static i32 flush_slot(struct slab_ent *e){
     u32 sec = (u32)(((u8 *)e - (u8 *)tab) / 512);
     return block_sync() || block_write(sb.table_lba + sec, 1, (u8 *)tab + sec * 512) || block_sync() ? E_IO : 0;   /* data -> entry barrier, then commit */
 }
-static int parent_ok(const char *rel){
+static i32 parent_ok(const char *rel){
     char par[SLAB_PATH_MAX]; strlcpy(par, rel, sizeof par);
     char *s = par + strlen(par); while (s > par && *s != '/') s--;
     if (s == par) return 0;
@@ -118,7 +118,7 @@ static int parent_ok(const char *rel){
     struct slab_ent *e = find(par); return (e && e->type == SLAB_T_DIR) ? 0 : E_NOENT;
 }
 static struct slab_ent *new_slot(const char *rel){
-    if (nlive * 4 >= sb.table_slots * 3) return 0;           /* keep probing short */
+    if (nlive * 4 >= sb.table_slots * 3) return 0;           /* keep probing i16 */
     u32 i = slab_hash(rel) & mask;
     for (u32 n = 0; n < sb.table_slots; n++, i = (i + 1) & mask) if (tab[i].used != 1) return &tab[i];
     return 0;
@@ -126,9 +126,9 @@ static struct slab_ent *new_slot(const char *rel){
 
 /* Slide live files toward the data start, lowest extent first. A file moves only into free space that does
  * NOT overlap its old extent, so a crash at any point leaves the old (valid) entry intact. No sort, no alloc. */
-long slabfs_compact(void){
+i64 slabfs_compact(void){
     if (fo_slab_busy()) return E_BUSY;                       /* open vnodes hold raw lbas */
-    u32 before = sb.free_lba; int rc = 0, moved;
+    u32 before = sb.free_lba; i32 rc = 0, moved;
     do {
         u32 cur = sb.data_lba; moved = 0;
         for (;;) {
@@ -153,13 +153,13 @@ long slabfs_compact(void){
         }
     } while (moved && !rc);
     memset(cm, 0, sizeof cm); rd.ok = 0; head();
-    return rc ? rc : before > sb.free_lba ? (long)(before - sb.free_lba) : 0;
+    return rc ? rc : before > sb.free_lba ? (i64)(before - sb.free_lba) : 0;
 }
 
-static int s_commit(struct mount *m, const char *rel, const void *buf, u32 n){
+static i32 s_commit(struct mount *m, const char *rel, const void *buf, u32 n){
     (void)m;
     if (strlen(rel) >= SLAB_PATH_MAX) return E_INVAL;
-    int r = parent_ok(rel); if (r) return r;
+    i32 r = parent_ok(rel); if (r) return r;
     struct slab_ent *e = find(rel);
     if (e && e->type == SLAB_T_DIR) return E_ISDIR;
     u32 sectors = (n + 511) / 512, lba = 0;
@@ -176,7 +176,7 @@ static int s_commit(struct mount *m, const char *rel, const void *buf, u32 n){
         if (n % 512) { u8 t[512]; memset(t, 0, 512); memcpy(t, (const u8 *)buf + full * 512, n % 512); if (block_write(lba + full, 1, t)) return E_IO; }
         sb.free_lba = lba + sectors;                         /* RAM only: derived again at mount */
     }
-    int existed = e->used == 1;
+    i32 existed = e->used == 1;
     memset(e, 0, sizeof *e);
     e->hash = slab_hash(rel); e->used = 1; e->type = SLAB_T_FILE; e->plen = (u16)strlen(rel);
     e->lba = lba; e->size = n; e->sectors = sectors; e->reserved = n ? slab_crc32(buf, n) : 0;
@@ -185,18 +185,18 @@ static int s_commit(struct mount *m, const char *rel, const void *buf, u32 n){
     rd.ok = 0;
     return flush_slot(e);                                    /* the single commit point */
 }
-static int s_mkdir(struct mount *m, const char *rel){
+static i32 s_mkdir(struct mount *m, const char *rel){
     (void)m;
     if (strlen(rel) >= SLAB_PATH_MAX || (rel[0] == '/' && !rel[1])) return E_INVAL;
     if (find(rel)) return E_EXIST;
-    int r = parent_ok(rel); if (r) return r;
+    i32 r = parent_ok(rel); if (r) return r;
     struct slab_ent *e = new_slot(rel); if (!e) return E_NOSPC;
     memset(e, 0, sizeof *e);
     e->hash = slab_hash(rel); e->used = 1; e->type = SLAB_T_DIR; e->plen = (u16)strlen(rel); strlcpy(e->path, rel, SLAB_PATH_MAX);
     nlive++; rd.ok = 0;
     return flush_slot(e);
 }
-static int s_unlink(struct mount *m, const char *rel){
+static i32 s_unlink(struct mount *m, const char *rel){
     (void)m;
     struct slab_ent *e = find(rel); if (!e) return E_NOENT;
     if (e->type == SLAB_T_DIR) for (u32 i = 0; i < sb.table_slots; i++) if (tab[i].used == 1 && is_child(tab[i].path, rel)) return E_NOTEMPTY;

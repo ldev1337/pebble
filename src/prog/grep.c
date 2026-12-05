@@ -1,12 +1,12 @@
 #include "ulib.h"
-int main(int argc, char **argv){
-    int inv = 0, cnt = 0, i = 1;
+int main(i32 argc, char **argv){
+    i32 inv = 0, cnt = 0, i = 1;
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) { if (argv[i][1] == 'v') inv = 1; else if (argv[i][1] == 'c') cnt = 1; }
     if (i >= argc) { puts("usage: grep [-v] [-c] pattern [file]\n"); return 2; }
-    const char *pat = argv[i++]; size_t n; char *b = i < argc ? slurp(argv[i], &n) : readfd(0, &n);
+    const char *pat = argv[i++]; usize n; char *b = i < argc ? slurp(argv[i], &n) : readfd(0, &n);
     if (!b) { puts("grep: cannot read input\n"); return 2; }
-    char *p = b, *l; long matches = 0;
-    while ((l = nextline(&p))) { int m = strstr(l, pat) != 0; if (m != inv) { matches++; if (!cnt) printf("%s\n", l); } }
+    char *p = b, *l; i64 matches = 0;
+    while ((l = nextline(&p))) { i32 m = strstr(l, pat) != 0; if (m != inv) { matches++; if (!cnt) printf("%s\n", l); } }
     if (cnt) printf("%ld\n", matches);
     free(b); return matches ? 0 : 1;
 }

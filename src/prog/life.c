@@ -2,33 +2,33 @@
 #define BW 26
 #define BH 20
 
-static unsigned char B[BH][BW], N[BH][BW];
-static int cx = BW / 2, cy = BH / 2, gen, alive, paused, delay_ms = 150;
-static unsigned long rng = 88172645463325252UL;
+static u8 B[BH][BW], N[BH][BW];
+static i32 cx = BW / 2, cy = BH / 2, gen, alive, paused, delay_ms = 150;
+static u64 rng = 88172645463325252UL;
 
-static int rnd(int n) {
+static i32 rnd(i32 n) {
   rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
-  return (int)(rng % (unsigned)n);
+  return (i32)(rng % (u32)n);
 }
 
-static void draw_cell(int r, int c) {
-  int bg = (r == cy && c == cx) ? (B[r][c] ? 46 : 43) : (B[r][c] ? 42 : 40);
+static void draw_cell(i32 r, i32 c) {
+  i32 bg = (r == cy && c == cx) ? (B[r][c] ? 46 : 43) : (B[r][c] ? 42 : 40);
   printf(ESC "[%d;%dH" ESC "[%dm  ", r + 2, 5 + c * 2, bg);
 }
 
 static void draw_stats(void) {
-  int sx = 9 + BW * 2;
+  i32 sx = 9 + BW * 2;
   printf(ESC "[5;%dH" ESC "[1;32m%6d" ESC "[6;%dH%6d" ESC "[7;%dH%4dms"
          ESC "[9;%dH" ESC "[1;%dm%-8s" ESC "[0m",
          sx + 7, gen, sx + 7, alive, sx + 7, delay_ms,
          sx, paused ? 33 : 32, paused ? "PAUSED" : "RUNNING");
 }
 
-static void draw(int full) {
-  int sx = 9 + BW * 2;
+static void draw(i32 full) {
+  i32 sx = 9 + BW * 2;
   if (full) {
     printf(ESC "[?25l" ESC "[0m" CLS ESC "[1;5H" ESC "[1;32mG A M E   O F   L I F E" ESC "[0m");
-    for (int r = 0; r < BH; r++)
+    for (i32 r = 0; r < BH; r++)
       printf(ESC "[%d;3H" ESC "[100m  " ESC "[%d;%dH  " ESC "[0m", r + 2, r + 2, 5 + BW * 2);
     printf(ESC "[%d;3H" ESC "[100m%*s" ESC "[0m", BH + 2, (BW + 2) * 2, "");
     const char *ui[] = {
@@ -38,29 +38,29 @@ static void draw(int full) {
       "\033[15;%dH\033[36m+/-\033[0m speed", "\033[16;%dH\033[36m1-3\033[0m presets",
       "\033[17;%dH\033[36mR\033[0m rand  \033[36mC\033[0m clr", "\033[18;%dH\033[36mQ\033[0m quit"
     };
-    for (int i = 0; i < 12; i++) printf(ui[i], sx);
+    for (i32 i = 0; i < 12; i++) printf(ui[i], sx);
   }
-  for (int r = 0; r < BH; r++)
-    for (int c = 0; c < BW; c++) draw_cell(r, c);
+  for (i32 r = 0; r < BH; r++)
+    for (i32 c = 0; c < BW; c++) draw_cell(r, c);
   printf(ESC "[0m");
   draw_stats();
 }
 
 static void reset_stats(void) {
   gen = alive = 0;
-  for (int r = 0; r < BH; r++)
-    for (int c = 0; c < BW; c++) alive += B[r][c];
+  for (i32 r = 0; r < BH; r++)
+    for (i32 c = 0; c < BW; c++) alive += B[r][c];
 }
 
-static void load_preset(int id) {
+static void load_preset(i32 id) {
   static const char *P[] = {
     ".O./..O/OOO",
     "..OOO...OOO../............./O....O.O....O/O....O.O....O/O....O.O....O/..OOO...OOO../"
     "............./..OOO...OOO../O....O.O....O/O....O.O....O/O....O.O....O/............./..OOO...OOO..",
     ".OO/OO./.O."
   };
-  int ox = id == 1 ? 2 : BW / 2 - (id == 2 ? 6 : 1);
-  int oy = id == 1 ? 2 : BH / 2 - (id == 2 ? 6 : 1), r = 0, c = 0;
+  i32 ox = id == 1 ? 2 : BW / 2 - (id == 2 ? 6 : 1);
+  i32 oy = id == 1 ? 2 : BH / 2 - (id == 2 ? 6 : 1), r = 0, c = 0;
   memset(B, 0, sizeof B);
   for (const char *s = P[id - 1]; *s; s++) {
     if (*s == '/') { r++; c = 0; continue; }
@@ -70,13 +70,13 @@ static void load_preset(int id) {
   reset_stats();
 }
 
-static int load_file(const char *path) {
+static i32 load_file(const char *path) {
   char *buf = slurp(path, 0), *cur = buf, *line;
   if (!buf) return 0;
   memset(B, 0, sizeof B);
-  for (int r = 1; (line = nextline(&cur)) && r < BH - 1; ) {
+  for (i32 r = 1; (line = nextline(&cur)) && r < BH - 1; ) {
     if (line[0] == '!') continue;
-    for (int c = 0; line[c] && c + 1 < BW; c++)
+    for (i32 c = 0; line[c] && c + 1 < BW; c++)
       B[r][c + 1] = (line[c] == 'O' || line[c] == '#' || line[c] == '1');
     r++;
   }
@@ -87,11 +87,11 @@ static int load_file(const char *path) {
 
 static void step(void) {
   alive = 0;
-  for (int r = 0; r < BH; r++)
-    for (int c = 0; c < BW; c++) {
-      int n = -B[r][c];
-      for (int dy = -1; dy <= 1; dy++)
-        for (int dx = -1; dx <= 1; dx++)
+  for (i32 r = 0; r < BH; r++)
+    for (i32 c = 0; c < BW; c++) {
+      i32 n = -B[r][c];
+      for (i32 dy = -1; dy <= 1; dy++)
+        for (i32 dx = -1; dx <= 1; dx++)
           n += B[(r + dy + BH) % BH][(c + dx + BW) % BW];
       alive += (N[r][c] = B[r][c] ? (n == 2 || n == 3) : (n == 3));
     }
@@ -99,8 +99,8 @@ static void step(void) {
   gen++;
 }
 
-int main(int argc, char **argv) {
-  int w, h;
+int main(i32 argc, char **argv) {
+  i32 w, h;
   tty_size(&w, &h);
   rng ^= clock_ticks();
   if (h < 22 || w < 74)
@@ -111,8 +111,8 @@ int main(int argc, char **argv) {
   } else load_preset(3);
 
   draw(1);
-  for (unsigned long last = ms();;) {
-    int key = pollkey(), ow = w, oh = h;
+  for (u64 last = ms();;) {
+    i32 key = pollkey(), ow = w, oh = h;
     tty_size(&w, &h);
     if (w != ow || h != oh) {
       if (h < 22 || w < 74) { sleep_ms(100); continue; }
@@ -123,7 +123,7 @@ int main(int argc, char **argv) {
     else if (key == '+' || key == '=') { if (delay_ms > 30) delay_ms -= 20; draw_stats(); }
     else if (key == '-' || key == '_') { if (delay_ms < 800) delay_ms += 20; draw_stats(); }
     else if (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_UP || key == KEY_DOWN) {
-      int ox = cx, oy = cy;
+      i32 ox = cx, oy = cy;
       cx = (cx + (key == KEY_RIGHT) - (key == KEY_LEFT) + BW) % BW;
       cy = (cy + (key == KEY_DOWN) - (key == KEY_UP) + BH) % BH;
       draw_cell(oy, ox); draw_cell(cy, cx); printf(ESC "[0m");
@@ -133,11 +133,11 @@ int main(int argc, char **argv) {
     } else if (key == 'n' || key == 'N') { paused = 1; step(); draw(0); }
     else if (key >= '1' && key <= '3') { load_preset(key - '0'); draw(0); last = ms(); }
     else if (key == 'r' || key == 'R') {
-      for (int r = 0; r < BH; r++) for (int c = 0; c < BW; c++) B[r][c] = rnd(4) == 0;
+      for (i32 r = 0; r < BH; r++) for (i32 c = 0; c < BW; c++) B[r][c] = rnd(4) == 0;
       reset_stats(); draw(0); last = ms();
     } else if (key == 'c' || key == 'C') { memset(B, 0, sizeof B); gen = alive = 0; paused = 1; draw(0); }
 
-    if (!paused && ms() - last >= (unsigned long)delay_ms) { last = ms(); step(); draw(0); }
+    if (!paused && ms() - last >= (u64)delay_ms) { last = ms(); step(); draw(0); }
     sleep_ms(10);
   }
   printf(ESC "[?25h" ESC "[0m" CLS "Thanks for playing! Generations: %d, alive: %d.\n", gen, alive);

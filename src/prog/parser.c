@@ -1,21 +1,21 @@
 #include "parser.h"
 enum { T_EOF, T_NL, T_WORD, T_OP };
-struct tok { int k; const char *s; int len; char op[3]; int fdpre; };
-struct ps { const char *p; struct arena *ar; const char *err; int incomplete, oom; struct tok la; int have; };
+struct tok { i32 k; const char *s; i32 len; char op[3]; i32 fdpre; };
+struct ps { const char *p; struct arena *ar; const char *err; i32 incomplete, oom; struct tok la; i32 have; };
 
-static void *ar_alloc(struct ps *ps, size_t n){
-    struct arena *a = ps->ar; n = (n + 7) & ~(size_t)7;
+static void *ar_alloc(struct ps *ps, usize n){
+    struct arena *a = ps->ar; n = (n + 7) & ~(usize)7;
     if (a->n + n > a->cap) { ps->oom = 1; return 0; }
     void *r = a->p + a->n; a->n += n; memset(r, 0, n); return r;
 }
-static const char *ar_str(struct ps *ps, const char *s, int len){
+static const char *ar_str(struct ps *ps, const char *s, i32 len){
     char *d = ar_alloc(ps, len + 1); if (!d) return ""; memcpy(d, s, len); d[len] = 0; return d;
 }
-static int is_op_char(char c){ return c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '<' || c == '>'; }
+static i32 is_op_char(char c){ return c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '<' || c == '>'; }
 
 /* skip a balanced $( ... ) starting at '(' ; returns pointer after ')' or 0 if unterminated */
 const char *parse_skip_paren(const char *p){
-    int d = 0;
+    i32 d = 0;
     for (; *p; p++) {
         if (*p == '\\' && p[1]) { p++; continue; }
         if (*p == '\'') { p++; while (*p && *p != '\'') p++; if (!*p) return 0; continue; }
@@ -25,7 +25,7 @@ const char *parse_skip_paren(const char *p){
     }
     return 0;
 }
-static int scan_word(const char **pp){                           /* 0 ok, 1 incomplete */
+static i32 scan_word(const char **pp){                           /* 0 ok, 1 incomplete */
     const char *p = *pp;
     while (*p && *p != ' ' && *p != '\t' && *p != '\n' && !is_op_char(*p)) {
         if (*p == '\\') { if (p[1]) p += 2; else p++; continue; }
@@ -60,8 +60,8 @@ static void lex(struct ps *ps, struct tok *t){
     const char *start = p;
     if (!is_op_char(*p)) {
         if (scan_word(&p)) { ps->incomplete = 1; t->k = T_EOF; ps->p = p; return; }
-        int digits = 1; for (const char *q = start; q < p; q++) if (*q < '0' || *q > '9') digits = 0;
-        if (!(digits && (*p == '<' || *p == '>'))) { t->k = T_WORD; t->s = start; t->len = (int)(p - start); ps->p = p; return; }
+        i32 digits = 1; for (const char *q = start; q < p; q++) if (*q < '0' || *q > '9') digits = 0;
+        if (!(digits && (*p == '<' || *p == '>'))) { t->k = T_WORD; t->s = start; t->len = (i32)(p - start); ps->p = p; return; }
         t->fdpre = 0; for (const char *q = start; q < p; q++) t->fdpre = t->fdpre * 10 + (*q - '0');
     }
     t->k = T_OP; t->op[0] = *p++;
@@ -70,9 +70,9 @@ static void lex(struct ps *ps, struct tok *t){
 }
 static struct tok *peek(struct ps *ps){ if (!ps->have) { lex(ps, &ps->la); ps->have = 1; } return &ps->la; }
 static void eat(struct ps *ps){ ps->have = 0; }
-static int is_op(struct tok *t, const char *o){ return t->k == T_OP && !strcmp(t->op, o); }
-static int is_kw(struct tok *t, const char *w){ return t->k == T_WORD && (int)strlen(w) == t->len && !memcmp(t->s, w, t->len); }
-static int is_term(struct tok *t){
+static i32 is_op(struct tok *t, const char *o){ return t->k == T_OP && !strcmp(t->op, o); }
+static i32 is_kw(struct tok *t, const char *w){ return t->k == T_WORD && (i32)strlen(w) == t->len && !memcmp(t->s, w, t->len); }
+static i32 is_term(struct tok *t){
     return is_kw(t, "then") || is_kw(t, "elif") || is_kw(t, "else") || is_kw(t, "fi") || is_kw(t, "do") ||
            is_kw(t, "done") || is_kw(t, "}") || is_op(t, ")");
 }
@@ -81,16 +81,16 @@ static struct node *need_more(struct ps *ps){ ps->incomplete = 1; return 0; }
 static void skip_nl(struct ps *ps){ while (peek(ps)->k == T_NL) eat(ps); }
 
 static struct node *parse_list(struct ps *ps);
-static struct node *mk(struct ps *ps, int type){ struct node *n = ar_alloc(ps, sizeof *n); if (n) n->type = type; return n; }
+static struct node *mk(struct ps *ps, i32 type){ struct node *n = ar_alloc(ps, sizeof *n); if (n) n->type = type; return n; }
 
-static int expect_kw(struct ps *ps, const char *w){
+static i32 expect_kw(struct ps *ps, const char *w){
     skip_nl(ps);
     struct tok *t = peek(ps);
     if (t->k == T_EOF) { ps->incomplete = 1; return 0; }
     if (!is_kw(t, w)) { ps->err = "syntax error: unexpected token"; return 0; }
     eat(ps); return 1;
 }
-static int parse_redir(struct ps *ps, struct node *n){         /* after seeing a redirection operator */
+static i32 parse_redir(struct ps *ps, struct node *n){         /* after seeing a redirection operator */
     struct tok *t = peek(ps); struct redir *r = ar_alloc(ps, sizeof *r); if (!r) return 0;
     char c0 = t->op[0], c1 = t->op[1];
     r->fd = t->fdpre >= 0 ? t->fdpre : (c0 == '<' ? 0 : 1);
@@ -106,8 +106,8 @@ static int parse_redir(struct ps *ps, struct node *n){         /* after seeing a
 static void trailing_redirs(struct ps *ps, struct node *n){
     for (;;) { struct tok *t = peek(ps); if (t->k == T_OP && (t->op[0] == '<' || t->op[0] == '>')) { if (!parse_redir(ps, n)) return; } else if (t->k == T_OP && t->fdpre >= 0) { if (!parse_redir(ps, n)) return; } else return; }
 }
-static int is_assign(const char *s, int len){
-    int i = 0; if (!(s[0] == '_' || (s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z'))) return 0;
+static i32 is_assign(const char *s, i32 len){
+    i32 i = 0; if (!(s[0] == '_' || (s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z'))) return 0;
     for (; i < len && (s[i] == '_' || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9')); i++) ;
     return i < len && s[i] == '=';
 }
@@ -152,7 +152,7 @@ static struct node *parse_command(struct ps *ps){
             } else { if (!expect_kw(ps, "fi")) return 0; break; }
         }
     } else if (is_kw(t, "while") || is_kw(t, "until")) {
-        int until = is_kw(t, "until"); eat(ps); n = mk(ps, N_WHILE); if (!n) return 0; n->op = until;
+        i32 until = is_kw(t, "until"); eat(ps); n = mk(ps, N_WHILE); if (!n) return 0; n->op = until;
         n->a = parse_list(ps); if (!n->a) return 0;
         if (!expect_kw(ps, "do")) return 0;
         n->b = parse_list(ps); if (!n->b) return 0;
@@ -204,7 +204,7 @@ static struct node *parse_pipeline(struct ps *ps){
 }
 static struct node *parse_andor(struct ps *ps){
     struct node *ao = mk(ps, N_ANDOR); if (!ao) return 0;
-    struct node **tail = &ao->a; int op = 0;
+    struct node **tail = &ao->a; i32 op = 0;
     for (;;) {
         struct node *p = parse_pipeline(ps); if (!p) return 0;
         p->op = op; *tail = p; tail = &p->next;
@@ -231,7 +231,7 @@ static struct node *parse_list(struct ps *ps){
     if (ps->incomplete) return 0;
     return l;
 }
-int parse_program(const char *text, struct arena *ar, struct node **out, const char **err){
+i32 parse_program(const char *text, struct arena *ar, struct node **out, const char **err){
     struct ps ps; memset(&ps, 0, sizeof ps); ps.p = text; ps.ar = ar; *out = 0;
     struct node *l = parse_list(&ps);
     if (ps.oom) { *err = "command too large"; return -1; }

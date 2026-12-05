@@ -6,7 +6,7 @@ struct dtr { u16 limit; u64 base; } __attribute__((packed));
 static u64 gdt[3] = { 0, 0x00AF9A000000FFFFULL, 0x00CF92000000FFFFULL };
 struct regs { u64 r15,r14,r13,r12,r11,r10,r9,r8,rdi,rsi,rbp,rbx,rdx,rcx,rax,vec,err,rip,cs,rflags,rsp,ss; };
 static struct idt_ent idt[48];
-extern const u64 isr_table[48];
+extern void (*const isr_table[48])(void);
 u64 irq_count, tick_count;
 static void tsc_calibrate(void);
 
@@ -25,18 +25,18 @@ static const char *const exc_names[32] = {
     "hypervisor","VMM comm","security","r" };
 
 void arch_init(void){
-    struct dtr g = { sizeof gdt - 1, (u64)(uintptr_t)gdt };
-    __asm__ volatile("lgdt %0"::"m"(g));
-    __asm__ volatile(
+    struct dtr g = { sizeof gdt - 1, (u64)(uptr)gdt };
+    ASM ("lgdt %0"::"m"(g));
+    ASM (
         "pushq $0x08\n\tleaq 1f(%%rip), %%rax\n\tpushq %%rax\n\tlretq\n1:\n\t"
         "movw $0x10, %%ax\n\tmovw %%ax, %%ds\n\tmovw %%ax, %%es\n\tmovw %%ax, %%ss\n\t"
         "xorl %%eax, %%eax\n\tmovw %%ax, %%fs\n\tmovw %%ax, %%gs\n" ::: "rax", "memory");
-    for (int i = 0; i < 48; i++) {
-        u64 a = isr_table[i];
+    for (i32 i = 0; i < 48; i++) {
+        u64 a = (uptr)isr_table[i];
         idt[i] = (struct idt_ent){ (u16)a, 0x08, 0, 0x8E, (u16)(a >> 16), (u32)(a >> 32), 0 };
     }
-    struct dtr d = { sizeof idt - 1, (u64)(uintptr_t)idt };
-    __asm__ volatile("lidt %0"::"m"(d));
+    struct dtr d = { sizeof idt - 1, (u64)(uptr)idt };
+    ASM("lidt %0"::"m"(d));
     /* PIC: IRQ0-7 -> 0x20.., IRQ8-15 -> 0x28..; unmask timer(0), keyboard(1), cascade(2), COM1(4) */
     outb(0x20, 0x11); outb(0xA0, 0x11); outb(0x21, 0x20); outb(0xA1, 0x28);
     outb(0x21, 4); outb(0xA1, 2); outb(0x21, 1); outb(0xA1, 1);
@@ -46,16 +46,16 @@ void arch_init(void){
     tsc_calibrate();
 }
 void arch_heap_init(void){ heap_init((void *)X86_HEAP_BASE, HEAP_SIZE); }
-void arch_idle(void){ __asm__ volatile("hlt"); }
-void arch_halt(void){ interrupts_disable(); for (;;) __asm__ volatile("hlt"); }
-void arch_reboot(void){ outb(0x64, 0xFE); for (;;) __asm__ volatile("hlt"); }
+void arch_idle(void){ ASM("hlt"); }
+void arch_halt(void){ interrupts_disable(); for (;;) ASM("hlt"); }
+void arch_reboot(void){ outb(0x64, 0xFE); for (;;) ASM("hlt"); }
 
 void arch_cpu_identify(char vendor[13], char brand[49]){
-    unsigned a, b, c, d;
-    __asm__ volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0),"c"(0));
+    u32 a, b, c, d;
+    ASM("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0),"c"(0));
     memcpy(vendor, &b, 4); memcpy(vendor + 4, &d, 4); memcpy(vendor + 8, &c, 4); vendor[12] = 0;
-    for (unsigned i = 0; i < 3; i++) {
-        __asm__ volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0x80000002 + i),"c"(0));
+    for (u32 i = 0; i < 3; i++) {
+        ASM("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0x80000002 + i),"c"(0));
         memcpy(brand + i * 16, &a, 4); memcpy(brand + i * 16 + 4, &b, 4);
         memcpy(brand + i * 16 + 8, &c, 4); memcpy(brand + i * 16 + 12, &d, 4);
     }
@@ -70,7 +70,7 @@ static void tsc_calibrate(void){
     outb(0x43, 0xB0); outb(0x42, 23864 & 0xFF); outb(0x42, 23864 >> 8);
     outb(0x61, (v & 0xFC) | 1);
     u64 t0 = clock_counter();
-    for (long i = 0; i < 50000000 && !(inb(0x61) & 0x20); i++) ;
+    for (i64 i = 0; i < 50000000 && !(inb(0x61) & 0x20); i++) ;
     u64 t1 = clock_counter();
     outb(0x61, v);
     u64 khz = (t1 - t0) / 20;
@@ -80,12 +80,12 @@ static void tsc_calibrate(void){
 static void panic_regs(const char *msg, struct regs *r){
     char b[400];
     interrupts_disable();
-    int n = ksnprintf(b, sizeof b, "KERNEL PANIC: %s", msg);
+    i32 n = ksnprintf(b, sizeof b, "KERNEL PANIC: %s", msg);
     if (r) ksnprintf(b + n, sizeof b - n,
         "\nvec=%lu err=%lx rip=%lx rsp=%lx rflags=%lx\nrax=%lx rbx=%lx rcx=%lx rdx=%lx rsi=%lx rdi=%lx rbp=%lx",
-        (unsigned long)r->vec, (unsigned long)r->err, (unsigned long)r->rip, (unsigned long)r->rsp,
-        (unsigned long)r->rflags, (unsigned long)r->rax, (unsigned long)r->rbx, (unsigned long)r->rcx,
-        (unsigned long)r->rdx, (unsigned long)r->rsi, (unsigned long)r->rdi, (unsigned long)r->rbp);
+        (u64)r->vec, (u64)r->err, (u64)r->rip, (u64)r->rsp,
+        (u64)r->rflags, (u64)r->rax, (u64)r->rbx, (u64)r->rcx,
+        (u64)r->rdx, (u64)r->rsi, (u64)r->rdi, (u64)r->rbp);
     term_panic(b);
     for (;;) __asm__ volatile("hlt");
 }
@@ -94,9 +94,9 @@ void panic(const char *msg){ panic_regs(msg, 0); }
 static void exception(struct regs *r){
     u64 cr2 = 0;
     if (r->vec == 14) __asm__ volatile("mov %%cr2,%0":"=r"(cr2));
-    int user = cur->user && cur->proc && cur->proc->pid > 0 && r->rip >= X86_HEAP_BASE;
+    i32 user = cur->user && cur->proc && cur->proc->pid > 0 && r->rip >= X86_HEAP_BASE;
     if (!user) {
-        char m[64]; ksnprintf(m, sizeof m, "%s in kernel (cr2=%lx)", exc_names[r->vec & 31], (unsigned long)cr2);
+        char m[64]; ksnprintf(m, sizeof m, "%s in kernel (cr2=%lx)", exc_names[r->vec & 31], (u64)cr2);
         panic_regs(m, r);
     }
     struct proc *p = cur->proc; char b[512];
@@ -104,10 +104,10 @@ static void exception(struct regs *r){
         "\n*** %s[%d] killed: #%lu %s  err=%lx cr2=%lx\n"
         "    rip=%lx (entry%+ld)  rsp=%lx\n"
         "    rax=%lx rbx=%lx rcx=%lx rdx=%lx rsi=%lx rdi=%lx rbp=%lx\n",
-        p->name, p->pid, (unsigned long)r->vec, exc_names[r->vec & 31], (unsigned long)r->err, (unsigned long)cr2,
-        (unsigned long)r->rip, (long)(r->rip - p->entry), (unsigned long)r->rsp,
-        (unsigned long)r->rax, (unsigned long)r->rbx, (unsigned long)r->rcx, (unsigned long)r->rdx,
-        (unsigned long)r->rsi, (unsigned long)r->rdi, (unsigned long)r->rbp);
+        p->name, p->pid, (u64)r->vec, exc_names[r->vec & 31], (u64)r->err, (u64)cr2,
+        (u64)r->rip, (i64)(r->rip - p->entry), (u64)r->rsp,
+        (u64)r->rax, (u64)r->rbx, (u64)r->rcx, (u64)r->rdx,
+        (u64)r->rsi, (u64)r->rdi, (u64)r->rbp);
     term_write(p->term, "\x1b[91m", 5); term_write(p->term, b, strlen(b)); term_write(p->term, "\x1b[0m", 4);
     procfs_note_crash(b);
     proc_kill_pid(p->pid, 139);                          /* retires every thread; we switch away */

@@ -7,15 +7,15 @@ __attribute__((used, noinline, noreturn)) static void kentry(void) {
 	for (u8 *p = __bss_start; p < __bss_end; p++)
 		if ((uptr)p - (uptr)kstack >= sizeof kstack) *p = 0;
 	kmain();
-	for (;;) __asm__ volatile("hlt");
+	for (;;) ASM("hlt");
 }
 
 __attribute__((used, naked, section(".text.entry"))) void _start(void) {
-	__asm__ volatile("cli;cld;leaq %c0+4096(%%rip),%%rsp;jmp %P1" :: "i"(kstack), "i"(kentry));
+	ASM("cli;cld;leaq %c0+4096(%%rip),%%rsp;jmp %P1" :: "i"(kstack), "i"(kentry));
 }
 
 __attribute__((used, naked)) static void isr_common(void) {
-	__asm__ volatile(
+	ASM (
 		"pushq %%rax;pushq %%rcx;pushq %%rdx;pushq %%rbx;pushq %%rbp;"
 		"pushq %%rsi;pushq %%rdi;pushq %%r8;pushq %%r9;pushq %%r10;"
 		"pushq %%r11;pushq %%r12;pushq %%r13;pushq %%r14;pushq %%r15;"
@@ -28,7 +28,7 @@ __attribute__((used, naked)) static void isr_common(void) {
 }
 
 #define ISR(n, p) __attribute__((used, naked)) static void isr##n(void) { \
-	__asm__ volatile(p "pushq %0;jmp %P1" :: "i"(n), "i"(isr_common)); }
+	ASM (p "pushq %0;jmp %P1" :: "i"(n), "i"(isr_common)); }
 #define E(n) ISR(n, "")
 #define N(n) ISR(n, "pushq $0;")
 
