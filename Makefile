@@ -1,4 +1,3 @@
-
 # Pebble: minimal OS. Needs: gcc, binutils (as, ld, objcopy), make. Optional: qemu.
 ARCH    ?= x86_64
 PLATFORM ?= $(ARCH)_pc
@@ -15,7 +14,7 @@ B       := build
 LTOFLAGS := -flto
 CFLAGS  := -std=c99 -Os $(LTOFLAGS) -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
            -fno-stack-protector -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables \
-           -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude
+           -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude -include include/types.h
 KCFLAGS := $(CFLAGS) -Isrc/kernel
 PCFLAGS := $(CFLAGS) -fPIE -fno-plt -fvisibility=hidden -Wno-unused-function
 
@@ -61,17 +60,17 @@ $(B)/boot/stage1.bin: src/boot/$(ARCH)/bios/stage1.S | $(B)/boot
 	$(OBJCOPY) -O binary -j .text $(B)/boot/stage1.elf $@
 	@test `wc -c < $@` -eq 512 || { echo "stage1 must be 512 bytes, got `wc -c < $@`"; exit 1; }
 
-$(B)/boot/stage2.bin: src/boot/$(ARCH)/bios/stage2.c | $(B)/boot
+$(B)/boot/stage2.bin: src/boot/$(ARCH)/bios/stage2.c include/types.h | $(B)/boot
 	$(CC) -m32 -m16 -march=i386 -Os -ffreestanding -fno-builtin -fno-pic -fno-pie \
-	      -fno-stack-protector -fno-toplevel-reorder -fomit-frame-pointer -Iinclude -c $< -o $(B)/boot/stage2.o
+	      -fno-stack-protector -fno-toplevel-reorder -fomit-frame-pointer -Iinclude -include include/types.h -c $< -o $(B)/boot/stage2.o
 	$(LD) -m elf_i386 -N -Ttext=0x7E00 -e stage2_main -o $(B)/boot/stage2.elf $(B)/boot/stage2.o
 	$(OBJCOPY) -O binary -j .text -j .rodata -j .data $(B)/boot/stage2.elf $@
 	@test `wc -c < $@` -le 8192 || { echo "stage2 larger than 16 sectors"; exit 1; }
 
-$(B)/prog/%.o: src/prog/%.c src/prog/ulib.h include/kapi.h | $(B)/prog
+$(B)/prog/%.o: src/prog/%.c src/prog/ulib.h include/kapi.h include/types.h | $(B)/prog
 	$(CC) $(PCFLAGS) -c $< -o $@
 
-$(B)/lib/%.o: src/arch/$(ARCH)/lib/%.c src/prog/ulib.h include/kapi.h | $(B)/lib
+$(B)/lib/%.o: src/arch/$(ARCH)/lib/%.c src/prog/ulib.h include/kapi.h include/types.h | $(B)/lib
 	$(CC) $(PCFLAGS) -include src/prog/ulib.h -c $< -o $@
 
 # Userspace ELF links also go through GCC for LTO.
@@ -81,8 +80,8 @@ $(B)/prog/sh: $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ) lin
 $(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
 	$(CC) $(PCFLAGS) -pie -nostdlib -Wl,--no-dynamic-linker -Wl,-z,noexecstack -Wl,-z,norelro -Wl,-z,max-page-size=0x1000 $(WLDWARN) $(call stk,$*) -Wl,-T,linker/prog.ld -o $@ $< $(B)/prog/start.o $(PLIBOBJ)
 
-$(B)/mkimage: tools/mkimage.c include/slab.h | $(B)
-	$(HOSTCC) -O2 -Wall -Iinclude -o $@ $<
+$(B)/mkimage: tools/mkimage.c include/slab.h include/types.h | $(B)
+	$(HOSTCC) -O2 -Wall -Iinclude -include include/types.h -o $@ $<
 
 $(B)/root: $(PBIN) $(shell find rootfs -type f)
 	rm -rf $@ && mkdir -p $@ && cp -r rootfs/. $@/ && mkdir -p $@/os/prog $@/data && cp $(PBIN) $@/os/prog/
@@ -113,8 +112,8 @@ clean:
 .PHONY: all run run-nox run-multi clean
 
 # Host-side tests: the real scheduler/pipes/ELF loader/SlabFS/shell run in a process (no QEMU needed)
-$(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h src/arch/$(ARCH)/* src/arch/$(ARCH)/lib/*.c src/platform/$(PLATFORM)/*)
-	$(HOSTCC) -std=gnu11 -O1 -g -w -no-pie -fno-pic -mno-red-zone -fno-builtin -DHOSTTEST -include tests/rename.h -Iinclude -Isrc/kernel -o $@ tests/host_test.c src/arch/$(ARCH)/ctx.c
+$(B)/host_test: tests/host_test.c tests/rename.h include/types.h $(wildcard src/kernel/*.c src/kernel/*.h src/arch/$(ARCH)/* src/arch/$(ARCH)/lib/*.c src/platform/$(PLATFORM)/*)
+	$(HOSTCC) -std=gnu11 -O1 -g -w -no-pie -fno-pic -mno-red-zone -fno-builtin -DHOSTTEST -include include/types.h -include tests/rename.h -Iinclude -Isrc/kernel -o $@ tests/host_test.c src/arch/$(ARCH)/ctx.c
 
 test: $(B)/pebble.img $(B)/host_test
 	@cp $(B)/pebble.img $(B)/test.img
@@ -168,8 +167,8 @@ loc:
 
 .PHONY: all run run-nox run-multi clean image-size prog-size size loc
 
-$(B)/fork_stack_test: tests/fork_stack.c src/arch/$(ARCH)/ctx.c | $(B)
-	$(HOSTCC) -std=c11 -O1 -fno-omit-frame-pointer -mno-red-zone -pthread -o $@ $^
+$(B)/fork_stack_test: tests/fork_stack.c src/arch/$(ARCH)/ctx.c include/types.h | $(B)
+	$(HOSTCC) -std=c11 -O1 -fno-omit-frame-pointer -mno-red-zone -pthread -include include/types.h -o $@ $^
 
 fork-stack-test: $(B)/fork_stack_test
 	$(B)/fork_stack_test
