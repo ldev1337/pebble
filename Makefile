@@ -1,4 +1,5 @@
-# Pebble: minimal OS.  Needs: gcc, binutils (as, ld, objcopy), make.  Optional: qemu.
+
+# Pebble: minimal OS. Needs: gcc, binutils (as, ld, objcopy), make. Optional: qemu.
 ARCH    ?= x86_64
 PLATFORM ?= $(ARCH)_pc
 CC      ?= gcc
@@ -11,12 +12,16 @@ KVM      ?= $(shell [ -w /dev/kvm ] && echo 1 || echo 0)
 KVMFLAGS := $(if $(filter 1,$(KVM)),-enable-kvm -cpu host)
 
 B       := build
-CFLAGS  := -std=c99 -Os -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
+LTOFLAGS := -flto
+CFLAGS  := -std=c99 -Os $(LTOFLAGS) -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
            -fno-stack-protector -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables \
            -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude
 KCFLAGS := $(CFLAGS) -Isrc/kernel
 PCFLAGS := $(CFLAGS) -fPIE -fno-plt -fvisibility=hidden -Wno-unused-function
+
 LDWARN  := $(shell $(LD) --help 2>/dev/null | grep -q no-warn-rwx-segments && echo --no-warn-rwx-segments)
+comma   := ,
+WLDWARN := $(if $(LDWARN),-Wl$(comma)$(LDWARN))
 
 KSRC    := $(wildcard src/kernel/*.c src/arch/$(ARCH)/*.c src/arch/$(ARCH)/lib/*.c src/platform/$(PLATFORM)/*.c)
 KASM    := $(wildcard src/arch/$(ARCH)/*.S)
@@ -26,20 +31,25 @@ PLIBOBJ := $(patsubst src/arch/$(ARCH)/lib/%.c,$(B)/lib/%.o,$(PLIBSRC))
 PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
            peek poke crash tdemo spin bench edit tetris life procinfo tee sh exit cp437 lsblk blkid fdisk
 PBIN    := $(addprefix $(B)/prog/,$(PROGS))
-# user stack size per program (bytes); omitted = kernel floor (8 KiB). Stored in PT_GNU_STACK, read by the ELF loader.
+
+# user stack size per program (bytes); omitted = kernel floor (8 KiB). Stored in PT_GNU_STACK.
 STK_sh := 32768
 STK_cp := 12288
 STK_mv := 12288
-stk     = $(if $(STK_$(1)),-z stack-size=$(STK_$(1)))
+stk     = $(if $(STK_$(1)),-Wl$(comma)-z$(comma)stack-size=$(STK_$(1)))
 
 all: $(B)/pebble.img
 
 $(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h src/arch/$(ARCH)/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM)
 	$(CC) $(KCFLAGS) -include src/kernel/kernel.h -c $< -o $@
+
 $(B)/k/%.o: src/%.S | $(B)/k $(B)/k/arch/$(ARCH)
 	$(CC) $(KCFLAGS) -c $< -o $@
+
+# GCC driver is required for the LTO linker plugin.
 $(B)/kernel.elf: $(KOBJ) linker/kernel.ld
-	$(LD) -m elf_$(ARCH) -nostdlib -static -z noexecstack $(LDWARN) -T linker/kernel.ld -o $@ $(KOBJ)
+	$(CC) $(KCFLAGS) -nostdlib -static -no-pie -Wl,-m,elf_$(ARCH) -Wl,-z,noexecstack $(WLDWARN) -Wl,-T,linker/kernel.ld -o $@ $(KOBJ)
+
 $(B)/kernel.bin: $(B)/kernel.elf
 	$(OBJCOPY) -O binary -j .text -j .rodata -j .data $< $@
 
@@ -50,6 +60,7 @@ $(B)/boot/stage1.bin: src/boot/$(ARCH)/bios/stage1.S | $(B)/boot
 	$(LD) -m elf_$(ARCH) -Ttext=0x7C00 -o $(B)/boot/stage1.elf $(B)/boot/stage1.o
 	$(OBJCOPY) -O binary -j .text $(B)/boot/stage1.elf $@
 	@test `wc -c < $@` -eq 512 || { echo "stage1 must be 512 bytes, got `wc -c < $@`"; exit 1; }
+
 $(B)/boot/stage2.bin: src/boot/$(ARCH)/bios/stage2.S | $(B)/boot
 	$(AS) --64 -o $(B)/boot/stage2.o $<
 	$(LD) -m elf_$(ARCH) -Ttext=0x7E00 -o $(B)/boot/stage2.elf $(B)/boot/stage2.o
@@ -58,12 +69,16 @@ $(B)/boot/stage2.bin: src/boot/$(ARCH)/bios/stage2.S | $(B)/boot
 
 $(B)/prog/%.o: src/prog/%.c src/prog/ulib.h include/kapi.h | $(B)/prog
 	$(CC) $(PCFLAGS) -c $< -o $@
+
 $(B)/lib/%.o: src/arch/$(ARCH)/lib/%.c src/prog/ulib.h include/kapi.h | $(B)/lib
 	$(CC) $(PCFLAGS) -include src/prog/ulib.h -c $< -o $@
+
+# Userspace ELF links also go through GCC for LTO.
 $(B)/prog/sh: $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
-	$(LD) -m elf_$(ARCH) -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) $(call stk,sh) -T linker/prog.ld -o $@ $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ)
+	$(CC) $(PCFLAGS) -pie -nostdlib -Wl,--no-dynamic-linker -Wl,-z,noexecstack -Wl,-z,norelro -Wl,-z,max-page-size=0x1000 $(WLDWARN) $(call stk,sh) -Wl,-T,linker/prog.ld -o $@ $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ)
+
 $(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
-	$(LD) -m elf_$(ARCH) -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) $(call stk,$*) -T linker/prog.ld -o $@ $< $(B)/prog/start.o $(PLIBOBJ)
+	$(CC) $(PCFLAGS) -pie -nostdlib -Wl,--no-dynamic-linker -Wl,-z,noexecstack -Wl,-z,norelro -Wl,-z,max-page-size=0x1000 $(WLDWARN) $(call stk,$*) -Wl,-T,linker/prog.ld -o $@ $< $(B)/prog/start.o $(PLIBOBJ)
 
 $(B)/mkimage: tools/mkimage.c include/slab.h | $(B)
 	$(HOSTCC) -O2 -Wall -Iinclude -o $@ $<
@@ -81,21 +96,25 @@ $(B) $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/pla
 
 CACHE ?= writeback
 EXTRA_DRIVES ?=
+
 run: $(B)/pebble.img
 	$(QEMU) -drive file=$<,format=raw,if=ide,cache=$(CACHE) $(EXTRA_DRIVES) -m 32M -smp 1 $(KVMFLAGS) -serial stdio
+
 run-nox: $(B)/pebble.img
 	$(QEMU) -drive file=$<,format=raw,if=ide,cache=$(CACHE) $(EXTRA_DRIVES) -m 32M -smp 1 $(KVMFLAGS) -nographic
+
 run-multi: $(B)/pebble.img
 	@test -f build/disk1.img || truncate -s 32M build/disk1.img
 	$(QEMU) -drive file=$<,format=raw,if=ide,cache=$(CACHE) -drive file=build/disk1.img,format=raw,if=ide,index=1,cache=$(CACHE) -m 32M -smp 1 $(KVMFLAGS)
-
 clean:
 	rm -rf $(B)
+
 .PHONY: all run run-nox run-multi clean
 
 # Host-side tests: the real scheduler/pipes/ELF loader/SlabFS/shell run in a process (no QEMU needed)
 $(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h src/arch/$(ARCH)/* src/arch/$(ARCH)/lib/*.c src/platform/$(PLATFORM)/*)
 	$(HOSTCC) -std=gnu11 -O1 -g -w -no-pie -fno-pic -mno-red-zone -fno-builtin -DHOSTTEST -include tests/rename.h -Iinclude -Isrc/kernel -o $@ tests/host_test.c src/arch/$(ARCH)/ctx.S
+
 test: $(B)/pebble.img $(B)/host_test
 	@cp $(B)/pebble.img $(B)/test.img
 	@timeout 120 $(B)/host_test $(B)/test.img < tests/commands.txt  > $(B)/t1.log 2>&1; echo "run1 exit=$$?"
@@ -103,6 +122,7 @@ test: $(B)/pebble.img $(B)/host_test
 	@timeout 60  $(B)/host_test $(B)/test.img < tests/commands3.txt > $(B)/t3.log 2>&1; echo "run3 (editor/panes) exit=$$?"
 	@timeout 60  $(B)/host_test $(B)/test.img < tests/commands4.txt > $(B)/t4.log 2>&1; echo "run4 (tetris) exit=$$?"
 	@sh tests/check.sh $(B)
+
 .PHONY: test
 
 image-size: $(B)/pebble.img $(B)/kernel.bin
@@ -149,6 +169,8 @@ loc:
 
 $(B)/fork_stack_test: tests/fork_stack.c src/arch/$(ARCH)/ctx.S | $(B)
 	$(HOSTCC) -std=c11 -O1 -fno-omit-frame-pointer -mno-red-zone -pthread -o $@ $^
+
 fork-stack-test: $(B)/fork_stack_test
 	$(B)/fork_stack_test
+
 .PHONY: fork-stack-test
