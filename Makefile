@@ -79,10 +79,12 @@ $(B)/pebble.img: $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/
 $(B) $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM) $(B)/boot $(B)/prog $(B)/lib:
 	mkdir -p $@
 
+CACHE ?= writeback
 run: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 32M -smp 1 $(KVMFLAGS) -serial stdio
+	$(QEMU) -drive file=$<,format=raw,if=ide,cache=$(CACHE) -m 32M -smp 1 $(KVMFLAGS) -serial stdio
 run-nox: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 32M -smp 1 $(KVMFLAGS) -nographic
+	$(QEMU) -drive file=$<,format=raw,if=ide,cache=$(CACHE) -m 32M -smp 1 $(KVMFLAGS) -nographic
+
 clean:
 	rm -rf $(B)
 .PHONY: all run run-nox clean

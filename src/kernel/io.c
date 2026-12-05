@@ -11,7 +11,7 @@ struct fobj *fo_new(int type){
 }
 struct fobj *fo_ref(struct fobj *f){ f->ref++; return f; }
 static int fo_commit(struct fobj *f){                 /* write a SlabFS buffer back; once only */
-    if (!f->u.mem.commit) return 0;
+    if (f->type != F_MEM || !f->u.mem.commit) return 0;   /* u.mem.commit aliases u.file.pos */
     int r = vfs_commit(f->u.mem.commit, f->u.mem.buf, f->u.mem.size);
     if (r) klog("save %s: %s\n", f->u.mem.commit, kstrerror(r));
     kfree(f->u.mem.commit); f->u.mem.commit = 0; return r;

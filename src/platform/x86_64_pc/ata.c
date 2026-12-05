@@ -13,7 +13,7 @@
 char block_model[41];
 u32 block_sectors;
 static int present;
-static u8 multiple=1;
+static u8 multiple=1,dirty;
 
 static inline void delay(void){inb(CTRL);inb(CTRL);inb(CTRL);inb(CTRL);}
 
@@ -21,14 +21,13 @@ static int wait(int d){
     for(u32 t=0;t<TIMEOUT;t++){
         u8 s=inb(IO+7);
         if(!s||s==255) return -1;
-        if(s&BSY) continue;
+        if(s&BSY){ __asm__ volatile("pause"); continue; }
         if(d&&(s&DRQ)) return 0;
         if(s&ERR) return -1;
         if(!d&&!(s&DRQ)) return 0;
     }
     return -1;
 }
-
 static inline void setup(u32 l, u32 n, u8 c){
     outb(IO+6,0xE0|(u8)(l>>24)); delay();
     outb(IO+2,(u8)n); outb(IO+3,(u8)l);
@@ -85,6 +84,10 @@ int block_read(u32 lba, u32 count, void *buf){return transfer(lba,count,buf,0);}
 
 int block_write(u32 lba, u32 count, const void *buf){
     if(transfer(lba,count,(void *)buf,1))return -1;
-    if(!count)return 0;
-    outb(IO+7,0xE7);delay();return wait(0);
+    dirty|=!!count;return 0;
+}
+
+int block_sync(void){                      /* one cache flush for all writes since the last one */
+    if(!dirty)return 0;
+    dirty=0;outb(IO+7,0xE7);delay();return wait(0);
 }

@@ -84,6 +84,7 @@ void term_panic(const char *s);
 int  block_init(void);
 int  block_read(u32 lba, u32 count, void *buf);
 int  block_write(u32 lba, u32 count, const void *buf);
+int  block_sync(void);                                  /* flush the drive cache after block_write()s */
 extern char block_model[41];
 extern u32  block_sectors;
 

@@ -38,6 +38,7 @@ char block_model[41] = "FILE"; u32 block_sectors;
 static FILE *img;
 int block_init(void){ return 0; }
 int block_read(u32 lba, u32 n, void *b){ fseek(img, (long)lba * 512, SEEK_SET); return fread(b, 512, n, img) == n ? 0 : -1; }
+int block_sync(void){ return 0; }
 int block_write(u32 lba, u32 n, const void *b){ fseek(img, (long)lba * 512, SEEK_SET); int r = fwrite(b, 512, n, img) == n ? 0 : -1; fflush(img); return r; }
 void arch_halt(void){}
 void arch_reboot(void){}

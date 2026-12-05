@@ -108,7 +108,7 @@ static int s_readdir(struct mount *m, const char *rel, int idx, struct kdirent *
 /* ---- writing ---- */
 static int flush_slot(struct slab_ent *e){
     u32 sec = (u32)(((u8 *)e - (u8 *)tab) / 512);
-    return block_write(sb.table_lba + sec, 1, (u8 *)tab + sec * 512) ? E_IO : 0;
+    return block_sync() || block_write(sb.table_lba + sec, 1, (u8 *)tab + sec * 512) || block_sync() ? E_IO : 0;   /* data -> entry barrier, then commit */
 }
 static int parent_ok(const char *rel){
     char par[SLAB_PATH_MAX]; strlcpy(par, rel, sizeof par);
