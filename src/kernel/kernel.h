@@ -81,19 +81,29 @@ void mux_tick(void);
 void term_panic(const char *s);
 
 /* block device */
+#define BLOCK_MAX 4
+#define PART_MAX 4
+struct block_part { u8 type, present, bootable; u32 start, count; };
+struct block_dev { char model[41]; u32 sectors; u8 present, root; struct block_part part[PART_MAX]; };
+extern struct block_dev block_devs[BLOCK_MAX];
+extern u32 block_sectors;
 int  block_init(void);
 int  block_read(u32 lba, u32 count, void *buf);
 int  block_write(u32 lba, u32 count, const void *buf);
-int  block_sync(void);                                  /* flush the drive cache after block_write()s */
-extern char block_model[41];
-extern u32  block_sectors;
+int  block_sync(void);
+int  block_read_dev(int id, u32 lba, u32 count, void *buf);
+int  block_write_dev(int id, u32 lba, u32 count, const void *buf);
+int  block_sync_dev(int id);
+int  block_present(int id);
+int  block_mbr_status(int id);
+#define KT_BLOCK 3
 
 /* vfs */
 struct mount; struct vnode; struct fobj;
 struct fsops {
     int   (*lookup)(struct mount *, const char *rel, struct vnode *out);
-    long  (*read)(const struct vnode *, u32 off, void *buf, size_t n);
-    long  (*write)(struct vnode *, u32 off, const void *buf, size_t n);
+    long  (*read)(const struct vnode *, u64 off, void *buf, size_t n);
+    long  (*write)(struct vnode *, u64 off, const void *buf, size_t n);
     int   (*readdir)(struct mount *, const char *rel, int idx, struct kdirent *d);
     int   (*create)(struct mount *, const char *rel, struct vnode *out);
     int   (*truncate)(struct vnode *);
@@ -103,7 +113,7 @@ struct fsops {
     char *(*snapshot)(const char *rel, size_t *n);                             /* generated files */
 };
 struct mount { const char *path; const struct fsops *ops; };
-struct vnode { struct mount *mnt; u32 size; u32 lba; int idx; u8 type; };
+struct vnode { struct mount *mnt; u64 size; u64 lba; int idx; u8 type; };
 int  vfs_init(void);
 int  vfs_abspath(const char *cwd, const char *p, char *out, size_t n);
 int  vfs_stat(const char *abs, struct vnode *vn);
@@ -112,8 +122,8 @@ int  vfs_readdir(const char *abs, int idx, struct kdirent *d);
 int  vfs_mkdir(const char *abs);
 int  vfs_unlink(const char *abs);
 int  vfs_commit(const char *abs, const void *buf, u32 n);
-long vfs_pread(const struct vnode *vn, u32 off, void *buf, size_t n);
-extern const struct fsops slab_ops, ram_ops, proc_ops;
+long vfs_pread(const struct vnode *vn, u64 off, void *buf, size_t n);
+extern const struct fsops slab_ops, ram_ops, proc_ops, dev_ops;
 int  slabfs_mount(void);
 long slabfs_compact(void);
 void slab_space(u32 *free_sectors, u32 *total_sectors);
@@ -124,7 +134,7 @@ struct pipe;
 struct fobj {
     int type, ref, flags;
     union {
-        struct { struct vnode vn; u32 pos; } file;
+        struct { struct vnode vn; u64 pos; } file;
         int term; 
         struct pipe *pipe;
         struct { u8 *buf; u32 pos, size, cap; char *commit; } mem;

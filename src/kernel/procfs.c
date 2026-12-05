@@ -4,7 +4,7 @@
 static char crash_buf[512];
 void procfs_note_crash(const char *s){ strlcpy(crash_buf, s, sizeof crash_buf); klog("%s", s); }
 
-static const char *const names[] = { "version", "uptime", "cpu", "mem", "tasks", "procs", "mounts", "log", "crash" };
+static const char *const names[] = { "version", "uptime", "cpu", "mem", "tasks", "procs", "mounts", "log", "crash", "disks", "partitions" };
 #define NNAME ((int)(sizeof names / sizeof names[0]))
 
 static int p_lookup(struct mount *m, const char *rel, struct vnode *o){
@@ -49,7 +49,14 @@ static char *p_snapshot(const char *rel, size_t *len){
                 (unsigned long)((clock_counter() - p->start_ticks) / clock_khz), p->name);
         }
     } else if (!strcmp(nm, "mounts")) { u32 fr, tot; slab_space(&fr, &tot);
-        OUT("/ slabfs rw total_kib %u free_kib %u\n/tmp ramfs rw\n/proc procfs ro\n", tot / 2, fr / 2); }
+        OUT("/ slabfs rw total_kib %u free_kib %u\n/tmp ramfs rw\n/proc procfs ro\n/dev devfs ro\n", tot / 2, fr / 2); }
+    else if (!strcmp(nm, "disks")) {
+        OUT("ID PRESENT MODEL SECTOR_COUNT SIZE_BYTES ROOT\n");
+        for (int i=0;i<BLOCK_MAX;i++) OUT("%d %d %s %u %lu %d\n",i,block_devs[i].present,block_devs[i].model,block_devs[i].sectors,(unsigned long)((u64)block_devs[i].sectors*512),block_devs[i].root);
+    } else if (!strcmp(nm, "partitions")) {
+        OUT("DISK PART TYPE BOOT START SECTOR_COUNT\n");
+        for(int i=0;i<BLOCK_MAX;i++)for(int p=0;p<PART_MAX;p++)if(block_devs[i].part[p].present){struct block_part *q=&block_devs[i].part[p];OUT("%d %d %02x %d %u %u\n",i,p+1,q->type,q->bootable,q->start,q->count);}
+    }
     else if (!strcmp(nm, "log")) { size_t n = klog_len; if (n > cap - 1) n = cap - 1; memcpy(b, klog_buf + klog_len - n, n); o = n; }
     else if (!strcmp(nm, "crash")) OUT("%s", crash_buf[0] ? crash_buf : "(none)\n");
     *len = o; return b;

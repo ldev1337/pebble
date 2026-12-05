@@ -1,7 +1,7 @@
 #include "kernel.h"
 /* VFS: mount table (longest prefix), path resolution, open() -> file objects.
  *   /      SlabFS (disk, writable, log-structured)      /tmp   ramfs      /proc   generated text files */
-static struct mount mounts[] = { { "/", &slab_ops }, { "/tmp", &ram_ops }, { "/proc", &proc_ops } };
+static struct mount mounts[] = { { "/", &slab_ops }, { "/tmp", &ram_ops }, { "/proc", &proc_ops }, { "/dev", &dev_ops } };
 
 int vfs_init(void){ return slabfs_mount(); }
 static struct mount *find_mount(const char *p, const char **rel){
@@ -36,7 +36,7 @@ int vfs_stat(const char *abs, struct vnode *vn){
     const char *rel; struct mount *m = find_mount(abs, &rel);
     return m ? m->ops->lookup(m, rel, vn) : E_NOENT;
 }
-long vfs_pread(const struct vnode *vn, u32 off, void *buf, size_t n){
+long vfs_pread(const struct vnode *vn, u64 off, void *buf, size_t n){
     return vn->mnt->ops->read(vn, off, buf, n);
 }
 static void parent_of(const char *abs, char *out){
@@ -80,6 +80,28 @@ int vfs_open(const char *abs, int flags, struct fobj **out){
     f->u.file.vn = vn; f->flags = O_WRONLY | (flags & O_APPEND); f->u.file.pos = (flags & O_APPEND) ? vn.size : 0; *out = f; return 0;
 }
 int vfs_readdir(const char *abs, int idx, struct kdirent *d){
+    if (!strcmp(abs, "/")) {
+        int mounted = 0;
+        for (unsigned i = 1; i < sizeof mounts / sizeof *mounts; i++) {
+            const char *name = mounts[i].path + 1;
+            if (!strchr(name, '/') && mounted++ == idx) {
+                strlcpy(d->name, name, sizeof d->name); d->size = 0; d->type = KT_DIR; return 0;
+            }
+        }
+        struct mount *base = &mounts[0];
+        int out = mounted;
+        for (int j = 0; ; j++) {
+            struct kdirent x; int r = base->ops->readdir(base, "/", j, &x);
+            if (r) return r;
+            int collision = 0;
+            for (unsigned i = 1; i < sizeof mounts / sizeof *mounts; i++) {
+                const char *name = mounts[i].path + 1;
+                if (!strchr(name, '/') && !strcmp(name, x.name)) collision = 1;
+            }
+            if (collision) continue;
+            if (out++ == idx) { *d = x; return 0; }
+        }
+    }
     const char *rel; struct mount *m = find_mount(abs, &rel);
     return m ? m->ops->readdir(m, rel, idx, d) : E_NOENT;
 }

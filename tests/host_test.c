@@ -19,6 +19,7 @@
 #include "../src/kernel/slabfs.c"
 #include "../src/kernel/ramfs.c"
 #include "../src/kernel/procfs.c"
+#include "../src/kernel/devfs.c"
 #include "../src/arch/x86_64/elf.c"
 #include "../src/kernel/api.c"
 
@@ -35,11 +36,15 @@ void console_init(void){}
 void console_cell(int index, u16 value){ hostvga[index] = value; }
 void console_cursor(int position){ (void)position; }
 char block_model[41] = "FILE"; u32 block_sectors;
-static FILE *img;
-int block_init(void){ return 0; }
-int block_read(u32 lba, u32 n, void *b){ fseek(img, (long)lba * 512, SEEK_SET); return fread(b, 512, n, img) == n ? 0 : -1; }
-int block_sync(void){ return 0; }
-int block_write(u32 lba, u32 n, const void *b){ fseek(img, (long)lba * 512, SEEK_SET); int r = fwrite(b, 512, n, img) == n ? 0 : -1; fflush(img); return r; }
+struct block_dev block_devs[4];
+static FILE *img,*img1;
+int block_present(int id){return id>=0&&id<4&&block_devs[id].present;}
+int block_mbr_status(int id){(void)id;return 1;}
+static FILE *mock_file(int id){if(id==0)return img;if(!img1)img1=fopen("/tmp/pebble-disk1.img","w+b");return img1;}
+int block_init(void){block_devs[0]=(struct block_dev){"FILE",0,1,1,{0}};fseek(img,0,SEEK_END);long z=ftell(img);block_devs[0].sectors=(u32)(z/512);block_sectors=block_devs[0].sectors;return 0;}
+int block_read_dev(int id,u32 lba,u32 n,void *b){FILE *f=mock_file(id);if(!f||id<0||id>3||!block_devs[id].present)return -1;if((u64)lba+n>block_devs[id].sectors)return -1;fseek(f,(long)lba*512,SEEK_SET);return fread(b,512,n,f)==n?0:-1;}
+int block_write_dev(int id,u32 lba,u32 n,const void *b){FILE *f=mock_file(id);if(!f||id<0||id>3||!block_devs[id].present)return -1;if((u64)lba+n>block_devs[id].sectors)return -1;fseek(f,(long)lba*512,SEEK_SET);int r=fwrite(b,512,n,f)==n?0:-1;fflush(f);return r;}
+int block_sync_dev(int id){(void)id;return 0;}int block_read(u32 l,u32 n,void *b){return block_read_dev(0,l,n,b);}int block_sync(void){return block_sync_dev(0);}int block_write(u32 l,u32 n,const void *b){return block_write_dev(0,l,n,b);}
 void arch_halt(void){}
 void arch_reboot(void){}
 void panic(const char *m){ fprintf(stderr, "PANIC: %s\n", m); exit(99); }
@@ -171,6 +176,7 @@ int main(int argc, char **argv){
     clock_gettime(CLOCK_MONOTONIC, &b); u64 t1 = clock_counter();
     sched_init(); clock_khz = (t1 - t0) / (((b.tv_sec - a.tv_sec) * 1000000000L + (b.tv_nsec - a.tv_nsec)) / 1000000L);
     term_init(); io_init();
+    int rb = block_init(); if (rb) { printf("block_init failed %d\n", rb); return 1; }
     int r = vfs_init(); if (r) { printf("vfs_init failed %d\n", r); return 1; }
     struct spawn sp; memset(&sp, 0, sizeof sp); char *av[] = { "driver", 0 };
     sp.kfn = driver; sp.name = "driver"; sp.argc = 1; sp.argv = av;

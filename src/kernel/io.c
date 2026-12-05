@@ -34,7 +34,7 @@ long fo_read(struct fobj *f, void *buf, size_t n){
     case F_TTY: return term_cooked_read(f->u.term, buf, n);
     case F_FILE: {
         if (f->u.file.vn.type == KT_DIR) return E_ISDIR;
-        long r = vfs_pread(&f->u.file.vn, f->u.file.pos, buf, n); if (r > 0) f->u.file.pos += (u32)r; return r; }
+        long r = vfs_pread(&f->u.file.vn, f->u.file.pos, buf, n); if (r > 0) f->u.file.pos += (u64)r; return r; }
     case F_MEM: { if (f->u.mem.pos >= f->u.mem.size) return 0; if (n > f->u.mem.size - f->u.mem.pos) n = f->u.mem.size - f->u.mem.pos;
         memcpy(buf, f->u.mem.buf + f->u.mem.pos, n); f->u.mem.pos += (u32)n; return (long)n; }
     case F_PIPE_R: {
@@ -52,7 +52,7 @@ long fo_write(struct fobj *f, const void *buf, size_t n){
     case F_FILE: {
         if (!f->u.file.vn.mnt->ops->write) return E_ROFS;
         if (f->flags & O_APPEND) f->u.file.pos = f->u.file.vn.size;
-        long r = f->u.file.vn.mnt->ops->write(&f->u.file.vn, f->u.file.pos, buf, n); if (r > 0) f->u.file.pos += (u32)r; return r; }
+        long r = f->u.file.vn.mnt->ops->write(&f->u.file.vn, f->u.file.pos, buf, n); if (r > 0) f->u.file.pos += (u64)r; return r; }
     case F_MEM: {
         if (!(f->flags & O_WRONLY)) return E_ROFS;
         if (f->flags & O_APPEND) f->u.mem.pos = f->u.mem.size;
@@ -106,14 +106,17 @@ int io_dup2(int o, int n){
 long io_lseek(int fd, long off, int whence){
     struct fobj *f = fdget(fd); if (!f) return E_BADF;
     if (f->type != F_FILE && f->type != F_MEM) return E_SPIPE;
-    if (f->type == F_FILE && f->u.file.vn.type != KT_FILE) return E_SPIPE;
-    long base;
+    if (f->type == F_FILE && f->u.file.vn.type != KT_FILE && f->u.file.vn.type != KT_BLOCK) return E_SPIPE;
+    u64 base;
     if (whence == SEEK_SET) base=0;
-    else if (whence == SEEK_CUR) base=(long)(f->type == F_FILE ? f->u.file.pos : f->u.mem.pos);
-    else if (whence == SEEK_END) base=(long)(f->type == F_FILE ? f->u.file.vn.size : f->u.mem.size);
+    else if (whence == SEEK_CUR) base=(f->type == F_FILE ? f->u.file.pos : f->u.mem.pos);
+    else if (whence == SEEK_END) base=(f->type == F_FILE ? f->u.file.vn.size : f->u.mem.size);
     else return E_INVAL;
-    if (off < -base || off > (long)UINT32_MAX-base) return E_INVAL;
-    return *(f->type == F_FILE ? &f->u.file.pos : &f->u.mem.pos) = (u32)(base + off);
+    if (off < 0 && (u64)(-off) > base) return E_INVAL;
+    u64 pos=off<0?base-(u64)(-off):base+(u64)off;
+    if (pos>UINT64_MAX-(u64)off && off>=0) return E_INVAL;
+    if (f->type == F_FILE) { if (pos > f->u.file.vn.size && f->u.file.vn.type == KT_BLOCK) return E_INVAL; f->u.file.pos=pos; return (long)pos; }
+    if (pos>UINT32_MAX) return E_INVAL;f->u.mem.pos=(u32)pos;return (long)pos;
 }
 int io_pipe(int fds[2]){
     struct pipe *p = kcalloc(1, sizeof *p); if (!p) return E_NOMEM;

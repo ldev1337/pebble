@@ -9,6 +9,7 @@ make              # build/pebble.img
 make run          # QEMU window  (keyboard = PS/2, COM1 mirrored to your terminal)
 make run-nox      # shell over the serial console (-nographic); arrows/Home/End work too
 make test         # 22 automated checks on the REAL kernel code (no QEMU needed): scheduler, pipes, ELF, SlabFS, shell, editor, tetris
+make run-multi    # boot with primary-master root image plus a blank 32 MiB secondary IDE disk
 ```
 Run with ≥ 64 MiB RAM (`-m 128M`). Cross compiler: `make CC=x86_64-elf-gcc LD=x86_64-elf-ld OBJCOPY=x86_64-elf-objcopy`.
 Real hardware: `dd if=build/pebble.img of=/dev/sdX` on a legacy-BIOS machine with an IDE/compat-mode disk.
@@ -68,6 +69,9 @@ Line editor: ←/→ Home/End Del, ↑/↓ history, Tab completes commands and p
   Crash reports give `entry+offset` of the faulting `rip` (use `objdump -d build/prog/NAME`).
 * `tetris` — colour cells = two spaces with a background colour; needs a 22-row pane (`Ctrl-B 1`).
 * Utilities: `wc grep head seq yes sleep cp mv mkdir rm calc fib args hello spin tdemo`.
+
+## Multiple disks and partitions
+Four legacy IDE positions are detected independently. `/dev/hd0` through `/dev/hd3` expose disks; partition nodes use names such as `/dev/hd1p1`. `/proc/disks` and `/proc/partitions` provide machine-readable information. `lsblk` displays the hierarchy, `blkid` identifies signatures, and `fdisk 1` manages a secondary disk. `fdisk` refuses the active root disk `hd0`.
 
 ## Disk layout: SlabFS (custom, log-structured, writable)
 ```

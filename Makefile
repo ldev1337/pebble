@@ -24,7 +24,7 @@ KOBJ    := $(patsubst src/%.c,$(B)/k/%.o,$(KSRC)) $(patsubst src/%.S,$(B)/k/%.o,
 PLIBSRC := $(wildcard src/arch/$(ARCH)/lib/*.c)
 PLIBOBJ := $(patsubst src/arch/$(ARCH)/lib/%.c,$(B)/lib/%.o,$(PLIBSRC))
 PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
-           peek poke crash tdemo spin bench edit tetris life procinfo tee sh exit cp437
+           peek poke crash tdemo spin bench edit tetris life procinfo tee sh exit cp437 lsblk blkid fdisk
 PBIN    := $(addprefix $(B)/prog/,$(PROGS))
 # user stack size per program (bytes); omitted = kernel floor (8 KiB). Stored in PT_GNU_STACK, read by the ELF loader.
 STK_sh := 32768
@@ -80,14 +80,18 @@ $(B) $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/pla
 	mkdir -p $@
 
 CACHE ?= writeback
+EXTRA_DRIVES ?=
 run: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide,cache=$(CACHE) -m 32M -smp 1 $(KVMFLAGS) -serial stdio
+	$(QEMU) -drive file=$<,format=raw,if=ide,cache=$(CACHE) $(EXTRA_DRIVES) -m 32M -smp 1 $(KVMFLAGS) -serial stdio
 run-nox: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide,cache=$(CACHE) -m 32M -smp 1 $(KVMFLAGS) -nographic
+	$(QEMU) -drive file=$<,format=raw,if=ide,cache=$(CACHE) $(EXTRA_DRIVES) -m 32M -smp 1 $(KVMFLAGS) -nographic
+run-multi: $(B)/pebble.img
+	@test -f build/disk1.img || truncate -s 32M build/disk1.img
+	$(QEMU) -drive file=$<,format=raw,if=ide,cache=$(CACHE) -drive file=build/disk1.img,format=raw,if=ide,index=1,cache=$(CACHE) -m 32M -smp 1 $(KVMFLAGS)
 
 clean:
 	rm -rf $(B)
-.PHONY: all run run-nox clean
+.PHONY: all run run-nox run-multi clean
 
 # Host-side tests: the real scheduler/pipes/ELF loader/SlabFS/shell run in a process (no QEMU needed)
 $(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h src/arch/$(ARCH)/* src/arch/$(ARCH)/lib/*.c src/platform/$(PLATFORM)/*)
@@ -141,7 +145,7 @@ loc:
 		printf "  %-42s %8d\n","SUM (all tracked files)",total+0; \
 	}'
 
-.PHONY: all run run-nox clean image-size prog-size size loc
+.PHONY: all run run-nox run-multi clean image-size prog-size size loc
 
 $(B)/fork_stack_test: tests/fork_stack.c src/arch/$(ARCH)/ctx.S | $(B)
 	$(HOSTCC) -std=c11 -O1 -fno-omit-frame-pointer -mno-red-zone -pthread -o $@ $^

@@ -368,7 +368,7 @@ static int b_alias(int argc, char **argv){
 static int b_unalias(int argc, char **argv){ struct shell *sh = shell_current(); for (int i = 1; i < argc; i++) for (int k = 0; k < 16; k++) if (sh->alias[k].used && !strcmp(sh->alias[k].k, argv[i])) sh->alias[k].used = 0; return 0; }
 static int b_clear(int c, char **v){ (void)c; (void)v; puts("\x1b[2J\x1b[H"); return 0; }
 static int b_split(int argc, char **argv){ (void)argc;(void)argv;puts("split is managed by the terminal driver\n");return 1; }
-static int b_disk(int c, char **v){ (void)c;(void)v; char *b=slurp("/proc/mounts",0);if(!b){puts("disk information unavailable\n");return 1;}puts(b);free(b);return 0; }
+static int b_disk(int c, char **v){ (void)c;(void)v; char *b=slurp("/proc/disks",0),*p=slurp("/proc/partitions",0);if(!b){puts("disk information unavailable\n");return 1;}puts(b);if(p){puts(p);free(p);}char *m=slurp("/proc/mounts",0);if(m){puts(m);free(m);}free(b);return 0; }
 static int b_ver(int c, char **v){ (void)c; (void)v; puts("Pebble 0.2  preemptive single core\n"); return 0; }
 static int b_reboot(int c, char **v){ (void)c;(void)v;puts("reboot is a kernel operation\n");return 1; }
 static int b_halt(int c, char **v){ (void)c;(void)v;puts("halt is a kernel operation\n");return 1; }
@@ -412,16 +412,8 @@ static int b_test(int argc, char **argv){
     int r = 0;
     if (n == 0) r = 0;
     else if (n == 1) r = a[0][0] != 0;
-    else if (n == 2) {
-        char ab[128]; struct vnode vn; const char *op = a[0];
-        if (!strcmp(op, "-z")) r = a[1][0] == 0;
-        else if (!strcmp(op, "-n")) r = a[1][0] != 0;
-        else if (!strcmp(op, "-e") || !strcmp(op, "-f") || !strcmp(op, "-d")) {
-            r = !apath(a[1], ab) && !vfs_stat(ab, &vn);
-            if (r && !strcmp(op, "-f")) r = vn.type == KT_FILE;
-            if (r && !strcmp(op, "-d")) r = vn.type == KT_DIR;
-        } else { printf("test: unknown operator %s\n", op); return 2; }
-    } else if (n == 3) {
+    else if (n == 2) r = a[1][0] == 0;
+    else if (n == 3) {
         const char *x = a[0], *op = a[1], *y = a[2];
         if (!strcmp(op, "=") || !strcmp(op, "==")) r = !strcmp(x, y);
         else if (!strcmp(op, "!=")) r = strcmp(x, y) != 0;

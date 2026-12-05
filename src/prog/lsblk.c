@@ -1,0 +1,6 @@
+#include "ulib.h"
+
+static char *field(char **p){char *s=*p;while(*s==' ')s++;if(!*s)return 0;char *e=s;while(*e&&*e!=' ')e++;if(*e)*e++=0;*p=e;return s;}
+static unsigned long atou_(char *s){unsigned long n=0;while(*s>='0'&&*s<='9')n=n*10+(unsigned)(*s++-'0');return n;}
+static void sizes(unsigned long b){char u='B';unsigned long v=b;if(v>=1024){v/=1024;u='K';}if(v>=1048576){v/=1024;u='M';}if(v>=1073741824){v/=1024;u='G';}printf("%lu %ciB",v,u);}
+int main(int argc,char **argv){(void)argc;(void)argv;char *d=slurp("/proc/disks",0),*p=slurp("/proc/partitions",0);puts("NAME       SIZE       TYPE\n");if(d){char *q=d,*line;nextline(&q);while((line=nextline(&q))){char *z=line,*id=field(&z),*present=field(&z),*model=field(&z),*secs=field(&z),*bytes=field(&z),*root=field(&z);(void)model;(void)secs;if(!id||id[0]<'0'||id[0]>'3'||!present||atou_(present)!=1)continue;printf("hd%c        ",id[0]);sizes(atou_(bytes));printf("     disk%s\n",root&&atou_(root)?"  (root)":"");if(p){char *rp=p,*pl;nextline(&rp);while((pl=nextline(&rp))){char *a=pl,*pd=field(&a),*pn=field(&a),*type=field(&a),*boot=field(&a),*start=field(&a),*cnt=field(&a);(void)boot;if(pd&&pd[0]==id[0]){printf("|--hd%cP%s   ",pd[0],pn);sizes(atou_(cnt)*512);printf("     partition type=0x%s start=%s\n",type,start);}}}}}free(d);free(p);return 0;}
