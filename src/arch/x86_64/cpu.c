@@ -1,10 +1,10 @@
 #include "io.h"
 #include "memory.h"
-#include "trap.h"
 /* GDT, IDT, PIC remap, PIT, TSC calibration, interrupt dispatch, exception reports. */
 struct idt_ent { u16 lo, sel; u8 ist, attr; u16 mid; u32 hi, zero; } __attribute__((packed));
 struct dtr { u16 limit; u64 base; } __attribute__((packed));
 static u64 gdt[3] = { 0, 0x00AF9A000000FFFFULL, 0x00CF92000000FFFFULL };
+struct regs { u64 r15,r14,r13,r12,r11,r10,r9,r8,rdi,rsi,rbp,rbx,rdx,rcx,rax,vec,err,rip,cs,rflags,rsp,ss; };
 static struct idt_ent idt[48];
 extern const u64 isr_table[48];
 u64 irq_count, tick_count;

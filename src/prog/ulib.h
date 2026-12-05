@@ -11,14 +11,14 @@ static inline uint32_t api_version(void){ return k->version; }
 #define ESC "\x1b"
 #define CLS ESC "[2J" ESC "[H"
 int main(int argc, char **argv);
-void *memset(void *d, int c, size_t n);
-void *memcpy(void *d, const void *s, size_t n);
-void *memmove(void *d, const void *s, size_t n);
-int memcmp(const void *a, const void *b, size_t n);
+void  *memset(void *d, int c, size_t n);
+void  *memcpy(void *d, const void *s, size_t n);
+void  *memmove(void *d, const void *s, size_t n);
+int    memcmp(const void *a, const void *b, size_t n);
 size_t strlen(const char *s);
-int strcmp(const char *a, const char *b);
-int strncmp(const char *a, const char *b, size_t n);
-char *strchr(const char *s, int c);
+int    strcmp(const char *a, const char *b);
+int    strncmp(const char *a, const char *b, size_t n);
+char  *strchr(const char *s, int c);
 size_t strlcpy(char *d, const char *s, size_t n);
 static inline size_t appendn(char *d, size_t cap, const char *s, size_t n){ size_t len = strlen(d), i = 0; if (len >= cap) return len; while (i < n && s[i] && len + i + 1 < cap) { d[len + i] = s[i]; i++; } d[len + i] = 0; return len + i; }
 static inline size_t append(char *d, size_t cap, const char *s){ return appendn(d, cap, s, strlen(s)); }
