@@ -3,11 +3,11 @@ extern void kmain(void), isr_dispatch(void *);
 
 __attribute__((used, aligned(16))) static u8 kstack[4096];
 
-__attribute__((used, noinline, noreturn)) static void kentry(void) {
-	for (u8 *p = __bss_start; p < __bss_end; p++)
-		if ((uptr)p - (uptr)kstack >= sizeof kstack) *p = 0;
+__attribute__((used,noinline,noreturn)) static void kentry(void){
+	memset(__bss_start,0,(usize)(kstack-__bss_start));
+	memset(kstack+sizeof kstack,0,(usize)(__bss_end-(kstack+sizeof kstack)));
 	kmain();
-	for (;;) ASM("hlt");
+	for(;;) ASM("hlt");
 }
 
 __attribute__((used, naked, section(".text.entry"))) void _start(void) {

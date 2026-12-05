@@ -1,7 +1,8 @@
 #include <stddef.h>
 #include <stdint.h>
+#define used __attribute__((used))
 
-void *memcpy(void *dest, const void *src, usize n){
+used void *memcpy(void *dest, const void *src, usize n){
     void *result = dest;
     __asm__ volatile("cld; rep movsb"
                      : "+D"(dest), "+S"(src), "+c"(n)
@@ -10,7 +11,7 @@ void *memcpy(void *dest, const void *src, usize n){
     return result;
 }
 
-void *memmove(void *dest, const void *src, usize n){
+used void *memmove(void *dest, const void *src, usize n){
     void *result = dest;
     uptr to = (uptr)dest, from = (uptr)src;
     if (to < from || to - from >= n) {
@@ -29,7 +30,7 @@ void *memmove(void *dest, const void *src, usize n){
     return result;
 }
 
-void *memset(void *dest, i32 value, usize n){
+used void *memset(void *dest, i32 value, usize n){
     void *result = dest;
     __asm__ volatile("cld; rep stosb"
                      : "+D"(dest), "+c"(n)
@@ -38,7 +39,7 @@ void *memset(void *dest, i32 value, usize n){
     return result;
 }
 
-i32 memcmp(const void *a, const void *b, usize n){
+used i32 memcmp(const void *a, const void *b, usize n){
     const u8 *left = a, *right = b;
     usize remaining = n;
     __asm__ volatile("cld; repe cmpsb"

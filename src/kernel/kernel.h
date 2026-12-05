@@ -100,8 +100,8 @@ i32  block_mbr_status(i32 id);
 struct mount; struct vnode; struct fobj;
 struct fsops {
     i32   (*lookup)(struct mount *, const char *rel, struct vnode *out);
-    i64  (*read)(const struct vnode *, u64 off, void *buf, usize n);
-    i64  (*write)(struct vnode *, u64 off, const void *buf, usize n);
+    i64   (*read)(const struct vnode *, u64 off, void *buf, usize n);
+    i64   (*write)(struct vnode *, u64 off, const void *buf, usize n);
     i32   (*readdir)(struct mount *, const char *rel, i32 idx, struct kdirent *d);
     i32   (*create)(struct mount *, const char *rel, struct vnode *out);
     i32   (*truncate)(struct vnode *);
