@@ -10,48 +10,33 @@
 #define K_NFD 16
 #define WNOHANG 1
 
-#define E_NOENT    (-2)
-#define E_SRCH     (-3)
-#define E_IO       (-5)
-#define E_NOEXEC   (-8)
-#define E_BADF     (-9)
-#define E_CHILD    (-10)
-#define E_BUSY     (-16)
-#define E_NOMEM    (-12)
-#define E_EXIST    (-17)
-#define E_NOTDIR   (-20)
-#define E_ISDIR    (-21)
-#define E_INVAL    (-22)
-#define E_NFILE    (-23)
-#define E_NOSPC    (-28)
-#define E_ROFS     (-30)
-#define E_SPIPE    (-29)
-#define E_PIPE     (-32)
-#define E_NOTEMPTY (-39)
+enum {
+    E_NOENT = -2,      E_SRCH   = -3,
+    E_IO    = -5,      E_NOEXEC = -8,
+    E_BADF  = -9,      E_CHILD  = -10,
+    E_BUSY  = -16,     E_NOMEM  = -12,
+    E_EXIST = -17,     E_NOTDIR = -20,
+    E_ISDIR = -21,     E_INVAL  = -22,
+    E_NFILE = -23,     E_NOSPC  = -28,
+    E_SPIPE = -29,     E_ROFS   = -30,
+    E_PIPE  = -32,     E_NOTEMPTY = -39,
 
-#define O_RDONLY 0
-#define O_WRONLY 1
-#define O_RDWR   2
-#define O_CREAT  0x40
-#define O_TRUNC  0x200
-#define O_APPEND 0x400
-#define SEEK_SET 0
-#define SEEK_CUR 1
-#define SEEK_END 2
-#define KT_FILE  1
-#define KT_DIR   2
+    O_RDONLY = 0,      O_WRONLY = 1,
+    O_RDWR   = 2,      O_CREAT  = 0x40,
+    O_TRUNC  = 0x200,  O_APPEND = 0x400,
 
-#define KEY_UP 0x100
-#define KEY_DOWN 0x101
-#define KEY_LEFT 0x102
-#define KEY_RIGHT 0x103
-#define KEY_HOME 0x104
-#define KEY_END 0x105
-#define KEY_DEL 0x106
-#define KEY_PGUP 0x107
-#define KEY_PGDN 0x108
-#define KEY_INS 0x109
-#define KEY_F1 0x110              /* F1..F10 = 0x110..0x119 */
+    SEEK_SET = 0,      SEEK_CUR = 1,
+    SEEK_END = 2,
+
+    KT_FILE  = 1,      KT_DIR   = 2,
+
+    KEY_UP   = 0x100,  KEY_DOWN  = 0x101,
+    KEY_LEFT = 0x102,  KEY_RIGHT = 0x103,
+    KEY_HOME = 0x104,  KEY_END   = 0x105,
+    KEY_DEL  = 0x106,  KEY_PGUP  = 0x107,
+    KEY_PGDN = 0x108,  KEY_INS   = 0x109,
+    KEY_F1   = 0x110   /* F1..F10 = 0x110..0x119 */
+};            
 
 struct kdirent { char name[40]; u32 size; u8 type; };
 struct kstat   { u32 size; u8 type; };
@@ -63,8 +48,8 @@ struct kapi {
     void   (*puts)(const char *s);
     i32    (*printf)(const char *fmt, ...);
     /* file descriptors */
-    i64   (*read)(i32 fd, void *buf, usize n);
-    i64   (*write)(i32 fd, const void *buf, usize n);
+    i64    (*read)(i32 fd, void *buf, usize n);
+    i64    (*write)(i32 fd, const void *buf, usize n);
     i32    (*open)(const char *path, i32 flags);          /* relative to cwd; <0 = -errno */
     i32    (*close)(i32 fd);
     i32    (*dup2)(i32 oldfd, i32 newfd);
@@ -85,9 +70,9 @@ struct kapi {
     i32    (*pollkey)(void);                              /* -1 if none */
     void   (*tty_size)(i32 *w, i32 *h);
     /* time */
-    u64 (*ms)(void);                                 /* since boot */
-    u64 (*clock_ticks)(void);
-    u64 (*clock_khz)(void);
+    u64    (*ms)(void);                                 /* since boot */
+    u64    (*clock_ticks)(void);
+    u64    (*clock_khz)(void);
     void   (*sleep_ms)(u32 ms);
     void   (*yield)(void);
     /* processes */
@@ -116,6 +101,6 @@ struct kapi {
     i32    (*isatty)(i32 fd);
     i32    (*getcwd)(char *buf, usize n);
     i32    (*dup)(i32 fd);
-    i64   (*lseek)(i32 fd, i64 off, i32 whence);
+    i64    (*lseek)(i32 fd, i64 off, i32 whence);
 };
 #endif

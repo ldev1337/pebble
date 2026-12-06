@@ -112,8 +112,9 @@ i64 io_lseek(i32 fd, i64 off, i32 whence){
     else if (whence == SEEK_CUR) base=(f->type == F_FILE ? f->u.file.pos : f->u.mem.pos);
     else if (whence == SEEK_END) base=(f->type == F_FILE ? f->u.file.vn.size : f->u.mem.size);
     else return E_INVAL;
-    if (off < 0 && (u64)(-off) > base) return E_INVAL;
-    u64 pos=off<0?base-(u64)(-off):base+(u64)off;
+    if (off < 0) { if (-(u64)off > base) return E_INVAL; }
+    else if ((u64)off > UINT64_MAX - base) return E_INVAL;
+    u64 pos = base + (u64)off;
     if (pos>UINT64_MAX-(u64)off && off>=0) return E_INVAL;
     if (f->type == F_FILE) { if (pos > f->u.file.vn.size && f->u.file.vn.type == KT_BLOCK) return E_INVAL; f->u.file.pos=pos; return (i64)pos; }
     if (pos>UINT32_MAX) return E_INVAL;f->u.mem.pos=(u32)pos;return (i64)pos;

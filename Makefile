@@ -12,7 +12,7 @@ KVMFLAGS := $(if $(filter 1,$(KVM)),-enable-kvm -cpu host)
 
 B       := build
 LTOFLAGS := -flto
-CFLAGS  := -std=c99 -Os $(LTOFLAGS) -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
+CFLAGS  := -std=c99 -pedantic -funsigned-char -Os $(LTOFLAGS) -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
            -fno-stack-protector -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables \
            -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude -include include/types.h
 KCFLAGS := $(CFLAGS) -Isrc/kernel
