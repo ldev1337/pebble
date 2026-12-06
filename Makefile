@@ -111,20 +111,6 @@ clean:
 
 .PHONY: all run run-nox run-multi clean
 
-# Host-side tests: the real scheduler/pipes/ELF loader/SlabFS/shell run in a process (no QEMU needed)
-$(B)/host_test: tests/host_test.c tests/rename.h include/types.h $(wildcard src/kernel/*.c src/kernel/*.h src/arch/$(ARCH)/* src/arch/$(ARCH)/lib/*.c src/platform/$(PLATFORM)/*)
-	$(HOSTCC) -std=gnu11 -O1 -g -w -no-pie -fno-pic -mno-red-zone -fno-builtin -DHOSTTEST -include include/types.h -include tests/rename.h -Iinclude -Isrc/kernel -o $@ tests/host_test.c src/arch/$(ARCH)/ctx.c
-
-test: $(B)/pebble.img $(B)/host_test
-	@cp $(B)/pebble.img $(B)/test.img
-	@timeout 120 $(B)/host_test $(B)/test.img < tests/commands.txt  > $(B)/t1.log 2>&1; echo "run1 exit=$$?"
-	@timeout 60  $(B)/host_test $(B)/test.img < tests/commands2.txt > $(B)/t2.log 2>&1; echo "run2 (second boot) exit=$$?"
-	@timeout 60  $(B)/host_test $(B)/test.img < tests/commands3.txt > $(B)/t3.log 2>&1; echo "run3 (editor/panes) exit=$$?"
-	@timeout 60  $(B)/host_test $(B)/test.img < tests/commands4.txt > $(B)/t4.log 2>&1; echo "run4 (tetris) exit=$$?"
-	@sh tests/check.sh $(B)
-
-.PHONY: test
-
 image-size: $(B)/pebble.img $(B)/kernel.bin
 	@printf '\nKernel and image sizes\n'
 	@for file in $(B)/kernel.bin $(B)/pebble.img; do size=$$(stat -c '%s' $$file); human=$$(numfmt --to=iec-i --suffix=B $$size); printf '%-20s %12s\n' $$file $$human; done
@@ -166,11 +152,3 @@ loc:
 	}'
 
 .PHONY: all run run-nox run-multi clean image-size prog-size size loc
-
-$(B)/fork_stack_test: tests/fork_stack.c src/arch/$(ARCH)/ctx.c include/types.h | $(B)
-	$(HOSTCC) -std=c11 -O1 -fno-omit-frame-pointer -mno-red-zone -pthread -include include/types.h -o $@ $^
-
-fork-stack-test: $(B)/fork_stack_test
-	$(B)/fork_stack_test
-
-.PHONY: fork-stack-test

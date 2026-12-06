@@ -27,14 +27,14 @@ const  char *kstrerror(i32 e);
 extern char klog_buf[8192]; extern u32 klog_len;
 
 /* arch/x86_64/mem.c + str.c */
-void  *memcpy(void *d, const void *s, usize n);
-void  *memmove(void *d, const void *s, usize n);
-void  *memset(void *d, i32 c, usize n);
-i32    memcmp(const void *a, const void *b, usize n);
+void *memcpy(void *d, const void *s, usize n);
+void *memmove(void *d, const void *s, usize n);
+void *memset(void *d, i32 c, usize n);
+i32   memcmp(const void *a, const void *b, usize n);
 usize strlen(const char *s);
-i32    strcmp(const char *a, const char *b);
-i32    strncmp(const char *a, const char *b, usize n);
-char  *strchr(const char *s, i32 c);
+i32   strcmp(const char *a, const char *b);
+i32   strncmp(const char *a, const char *b, usize n);
+char *strchr(const char *s, i32 c);
 usize strlcpy(char *d, const char *s, usize n);
 
 /* heap.c */
@@ -65,7 +65,7 @@ void console_write(const char *b, usize n);
 void panic(const char *msg);
 extern u64 irq_count, tick_count;
 
-/* term.c: 3 virtual terminals, ANSI subset, horizontal split (1..3 panes) */
+/* term.c: 3 virtual terminals, ANSI subset */
 void term_init(void);
 void term_write(i32 t, const char *b, usize n);
 void term_layout(i32 n);
@@ -141,22 +141,22 @@ struct fobj {
 struct fobj *fo_new(i32 type);
 struct fobj *fo_ref(struct fobj *f);
 struct proc;
-void  fo_put(struct fobj *f);
+void fo_put(struct fobj *f);
 i64  fo_read(struct fobj *f, void *buf, usize n);
 i64  fo_write(struct fobj *f, const void *buf, usize n);
-i32   fo_slab_busy(void);
-void  io_init(void);
+i32  fo_slab_busy(void);
+void io_init(void);
 i64  io_read(i32 fd, void *buf, usize n);
 i64  io_write(i32 fd, const void *buf, usize n);
-i32   io_open(const char *abs, i32 flags);
-i32   io_close(i32 fd);
-i32   io_dup(i32 o);
-i32   io_dup2(i32 o, i32 n);
+i32  io_open(const char *abs, i32 flags);
+i32  io_close(i32 fd);
+i32  io_dup(i32 o);
+i32  io_dup2(i32 o, i32 n);
 i64  io_lseek(i32 fd, i64 off, i32 whence);
-i32   io_pipe(i32 fds[2]);
-i32   io_isatty(i32 fd);
-i32   fd_install(struct proc *p, struct fobj *f);
-void  kputs(const char *s);
+i32  io_pipe(i32 fds[2]);
+i32  io_isatty(i32 fd);
+i32  fd_install(struct proc *p, struct fobj *f);
+void kputs(const char *s);
 
 /* sched.c: tasks (threads) + processes */
 enum { T_FREE, T_RUN, T_SLEEP, T_BLOCK, T_ZOMBIE };

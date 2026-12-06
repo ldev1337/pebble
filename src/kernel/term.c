@@ -158,7 +158,6 @@ void term_init(void){
     }
     term_layout(1);
 }
-
 /* ---- input ---- */
 void term_push(i32 ti, i32 key){
     struct term *t = &T[ti];
