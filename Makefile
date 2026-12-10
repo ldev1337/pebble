@@ -26,8 +26,7 @@ PLIBOBJ := $(patsubst src/arch/$(ARCH)/lib/%.c,$(B)/lib/%.o,$(PLIBSRC))
 PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
            peek poke crash tdemo spin bench edit tetris life sh
 PBIN    := $(addprefix $(B)/prog/,$(PROGS))
-# user stack size per program (bytes); omitted = kernel floor (8 KiB). Stored in PT_GNU_STACK, read by the ELF loader.
-STK_sh := 24576
+
 STK_cp := 12288
 STK_mv := 12288
 stk     = $(if $(STK_$(1)),-z stack-size=$(STK_$(1)))
