@@ -19,6 +19,7 @@ static struct shell *active_shell;
 
 #define shell_current() (active_shell)
 #define MAX_DEPTH 32
+#define NOINL __attribute__((noinline))
 
 static void out(struct shell *sh, const char *s) { term_write(sh->term, s, strlen(s)); }
 static int is_id(char c, int first) {
@@ -158,15 +159,15 @@ static long arith(const char *e, int *bad) {
 
 /* ---------------- $(command) & word expansion ---------------- */
 static char *capture(struct shell *sh, const char *text, size_t len) {
-  char *t = dupn(text, len), path[64], pid[16], cid[16];
-  if (!t) return 0; itoa(getpid(), pid, sizeof pid); itoa(++sh->cap_id, cid, sizeof cid);
-  join3(path, sizeof path, "/tmp/.shcap-", pid, "-"); append(path, sizeof path, cid);
+  char *t = malloc(len + 97), *path, *pid, *cid; if (!t) return 0; memcpy(t, text, len); t[len] = 0;
+  path = t + len + 1; pid = path + 64; cid = pid + 16; itoa(getpid(), pid, 16); itoa(++sh->cap_id, cid, 16);
+  join3(path, 64, "/tmp/.shcap-", pid, "-"); append(path, 64, cid);
   int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC); if (fd < 0) {
     free(t); return 0;
   } int save = fd_save(1); if (save < 0 || dup2(fd, 1) < 0) {
     if (save >= 0) fd_restore(save, 1); close(fd); unlink(path); free(t); return 0;
   } close(fd); int inc = 0; sh->status = run_text(sh, t, &inc);
-  fd_restore(save, 1); free(t); fd = open(path, O_RDONLY); unlink(path);
+  fd_restore(save, 1); fd = open(path, O_RDONLY); unlink(path); free(t);
   if (fd < 0) return dupn("", 0); char *r = readfd(fd, 0);
   close(fd); if (!r) return 0; size_t n = strlen(r); while (n && r[n - 1] == '\n') n--; r[n] = 0; return r;
 }
@@ -181,24 +182,16 @@ static const char *special_var(struct shell *sh, char c, char *buf) {
     int i = c - '0'; return (i < sh->argc && sh->argv) ? sh->argv[i] : (i == 0 ? "pebble" : "");
   } return 0;
 }
-static void dollar(struct shell *sh, const char **pp, struct eb *e, int quoted) {
-  const char *p = *pp + 1; u8 f = quoted ? 1 : 2; char nb[16]; if (*p == '(') {
-    const char *end = parse_skip_paren(p); if (!end) {
-      eb_put(e, '$', 1); return;
-    } if (p[1] == '(' && end - p >= 4 && end[-2] == ')') {
-      char *ex = dupn(p + 2, (end - 2) - (p + 2)); if (ex) {
-        struct eb sub = {0}; for (const char *q = ex; *q; q++) if (*q == '$') dollar(sh, &q, &sub, 1);
-        else eb_put(&sub, *q, 1); eb_put(&sub, 0, 0); int bad;
-        long v = arith(sub.s, &bad); if (bad == 2) out(sh, "sh: division by zero\n"); else if (bad)
-        out(sh, "sh: bad arithmetic expression\n");
-        char r[24]; itoa(v, r, sizeof r); eb_str(e, r, strlen(r), f); free(sub.s); free(sub.f); free(ex);
-      }
-    } else {
-      char *o = capture(sh, p + 1, (end - 1) - (p + 1)); if (o) {
-        eb_str(e, o, strlen(o), f); free(o);
-      }
-    } *pp = end - 1; return;
-  } if (*p == '{') {
+static void dollar(struct shell *sh, const char **pp, struct eb *e, int quoted);
+static NOINL void dollar_arith(struct shell *sh, const char *s, size_t n, struct eb *e, u8 f) {
+  char *ex = dupn(s, n); if (!ex) return; struct eb sub = {0}; for (const char *q = ex; *q; q++) if (*q == '$') dollar(sh, &q, &sub, 1);
+  else eb_put(&sub, *q, 1); eb_put(&sub, 0, 0); int bad;
+  long v = arith(sub.s, &bad); if (bad == 2) out(sh, "sh: division by zero\n"); else if (bad)
+  out(sh, "sh: bad arithmetic expression\n");
+  char r[24]; itoa(v, r, sizeof r); eb_str(e, r, strlen(r), f); free(sub.s); free(sub.f); free(ex);
+}
+static NOINL void dollar_var(struct shell *sh, const char **pp, struct eb *e, u8 f) {
+  const char *p = *pp + 1; char nb[16]; if (*p == '{') {
     const char *q = p + 1, *def = 0; char name[16]; int l = 0, usedef = 0; size_t dl = 0;
     while (*q && *q != '}' && *q != ':' && l < 15) name[l++] = *q++; name[l] = 0; if (*q == ':' && q[1] == '-') {
       def = q + 2; const char *r = def; while (*r && *r != '}') r++; dl = r - def; q = r; usedef = 1;
@@ -211,6 +204,18 @@ static void dollar(struct shell *sh, const char **pp, struct eb *e, int quoted) 
     char name[16]; int l = 0; while (is_id(*p, 0) && l < 15) name[l++] = *p++;
     name[l] = 0; v = env_get(name); if (v) eb_str(e, v, strlen(v), f); *pp = p - 1; return;
   } eb_put(e, '$', 1);
+}
+static void dollar(struct shell *sh, const char **pp, struct eb *e, int quoted) {
+  const char *p = *pp + 1; u8 f = quoted ? 1 : 2; if (*p != '(') {
+    dollar_var(sh, pp, e, f); return;
+  } const char *end = parse_skip_paren(p); if (!end) {
+    eb_put(e, '$', 1); return;
+  } if (p[1] == '(' && end - p >= 4 && end[-2] == ')') dollar_arith(sh, p + 2, (end - 2) - (p + 2), e, f);
+  else {
+    char *o = capture(sh, p + 1, (end - 1) - (p + 1)); if (o) {
+      eb_str(e, o, strlen(o), f); free(o);
+    }
+  } *pp = end - 1;
 }
 static int exp_word(struct shell *sh, const char *w, struct eb *e) {
   int qs = 0; for (; *w; w++) {
@@ -290,18 +295,21 @@ static void glob_into(const char *pat, struct vec *out) {
     for (int i = 0; i < found.n; i++) vpush(out, found.v[i]); free(found.v);
   }
 }
+static NOINL void emit_field(struct eb *fb, struct vec *out) {
+  int meta = 0; for (int k = 0; k < fb->n; k++)
+  if (!fb->f[k] && strchr("*?[", fb->s[k])) meta = 1; eb_put(fb, 0, 0); if (meta) {
+    struct eb pe = {0}; for (int k = 0; k < fb->n - 1; k++) {
+      if (fb->f[k] && strchr("*?[\\", fb->s[k])) eb_put(&pe, '\\', 0); eb_put(&pe, fb->s[k], 0);
+    } eb_put(&pe, 0, 0); glob_into(pe.s, out); free(pe.s); free(pe.f);
+  } else vpush(out, dups(fb->s));
+}
 static void expand_fields(struct shell *sh, const char *raw, struct vec *out) {
   struct eb e = {0}, fb = {0}; int qs = exp_word(sh, raw, &e), emitted = 0, in = 0;
   for (int i = 0; i <= e.n; i++) {
     int end = (i == e.n); char c = end ? 0 : e.s[i]; u8 f = end ? 0 : e.f[i];
     if (end || (f == 2 && (c == ' ' || c == '\t' || c == '\n'))) {
       if (in) {
-        int meta = 0; for (int k = 0; k < fb.n; k++)
-        if (!fb.f[k] && strchr("*?[", fb.s[k])) meta = 1; eb_put(&fb, 0, 0); if (meta) {
-          struct eb pe = {0}; for (int k = 0; k < fb.n - 1; k++) {
-            if (fb.f[k] && strchr("*?[\\", fb.s[k])) eb_put(&pe, '\\', 0); eb_put(&pe, fb.s[k], 0);
-          } eb_put(&pe, 0, 0); glob_into(pe.s, out); free(pe.s); free(pe.f);
-        } else vpush(out, dups(fb.s)); emitted++; fb.n = 0; in = 0;
+        emit_field(&fb, out); emitted++; fb.n = 0; in = 0;
       } continue;
     } eb_put(&fb, c, f); in = 1;
   } if (!emitted && qs) vpush(out, dupn("", 0)); free(fb.s); free(fb.f); free(e.s); free(e.f);
@@ -326,8 +334,8 @@ static int apath(const char *p, char *o) { return vfs_abspath(shell_current()->c
 static int path_find(const char *name, char *out) {
   struct vnode vn; if (strchr(name, '/')) return (!apath(name, out) && !vfs_stat(out, &vn)) ? 0 : E_NOENT;
   const char *pp = env_get("PATH"); if (!pp) pp = "/os/prog"; while (*pp) {
-    char dir[64]; int l = 0; while (*pp && *pp != ':' && l < 63) dir[l++] = *pp++;
-    dir[l] = 0; if (*pp == ':') pp++; join3(out, 128, dir, "/", name);
+    int l = 0; while (pp[l] && pp[l] != ':' && l < 63) l++; strlcpy(out, pp, l + 1); pp += l; if (*pp == ':') pp++;
+    append(out, 128, "/"); append(out, 128, name);
     if (!vfs_stat(out, &vn) && vn.type == KT_FILE) return 0;
   } return E_NOENT;
 }
@@ -340,20 +348,19 @@ static int b_pwd(int c, char **v) {
   (void)c; (void)v; printf("%s\n", shell_current()->cwd); return 0;
 }
 static int b_cd(int argc, char **argv) {
-  char a[128]; const char *t = argc > 1 ? argv[1] : (env_get("HOME") ? env_get("HOME") : "/");
-  if (apath(t, a)) return 1; struct vnode vn; int r = vfs_stat(a, &vn); if (r) {
-    print_err("cd", t, r); return 1;
-  } if (vn.type != KT_DIR || chdir(a)) {
-    print_err("cd", t, E_NOTDIR); return 1;
-  } strlcpy(shell_current()->cwd, a, sizeof shell_current()->cwd); return 0;
+  char *a = malloc(128); const char *t = argc > 1 ? argv[1] : (env_get("HOME") ? env_get("HOME") : "/");
+  struct vnode vn; int ok = a && !apath(t, a), e = ok ? vfs_stat(a, &vn) : 0;
+  if (ok && !e && (vn.type != KT_DIR || chdir(a))) e = E_NOTDIR;
+  if (ok && !e) strlcpy(shell_current()->cwd, a, sizeof shell_current()->cwd); free(a);
+  if (e) print_err("cd", t, e); return !ok || e;
 }
-static int ls_one(const char *path, int lflag, int header) {
-  char a[128]; if (apath(path, a)) return 1; struct vnode vn; int r = vfs_stat(a, &vn); if (r) {
+static int ls_in(const char *path, int lflag, int header, char *a, struct kdirent *ents) {
+  if (apath(path, a)) return 1; struct vnode vn; int r = vfs_stat(a, &vn); if (r) {
     print_err("ls", path, r); return 1;
   } if (vn.type == KT_FILE) {
     if (lflag) printf("- %8u  %s\n", vn.size, path); else printf("%s\n", path); return 0;
   } if (header) printf("%s:\n", path);
-  struct kdirent *ents = malloc(sizeof *ents * 128); int n = 0; if (!ents) return 1;
+  int n = 0;
   while (n < 128 && (r = vfs_readdir(a, n, &ents[n])) == 0) n++; for (int i = 1; i < n; i++) {
     struct kdirent k = ents[i]; int j = i - 1; while (j >= 0 && strcmp(ents[j].name, k.name) > 0) {
       ents[j + 1] = ents[j]; j--;
@@ -362,20 +369,24 @@ static int ls_one(const char *path, int lflag, int header) {
     const char *col = ents[i].type == KT_DIR ? "\x1b[96m" : ""; if (lflag)
     printf("%c %8u  %s%s\x1b[0m\n", ents[i].type == KT_DIR ? 'd' : '-', ents[i].size, col, ents[i].name);
     else printf("%s%s\x1b[0m%s", col, ents[i].name, ents[i].type == KT_DIR ? "/  " : "  ");
-  } if (!lflag && n) putchar('\n'); free(ents); if (r != E_NOENT) {
+  } if (!lflag && n) putchar('\n'); if (r != E_NOENT) {
     print_err("ls", path, r); return 1;
   } return 0;
 }
+static int ls_one(const char *path, int lflag, int header) {
+  char *a = malloc(128 + sizeof(struct kdirent) * 128); if (!a) return 1;
+  int r = ls_in(path, lflag, header, a, (struct kdirent *)(a + 128)); free(a); return r;
+}
 static int b_ls(int argc, char **argv) {
-  int lflag = 0, np = 0, rc = 0; const char *paths[16]; for (int i = 1; i < argc; i++)
-  if (!strcmp(argv[i], "-l")) lflag = 1; else if (np < 16) paths[np++] = argv[i]; if (!np) paths[np++] = ".";
-  for (int i = 0; i < np; i++) rc |= ls_one(paths[i], lflag, np > 1); return rc;
+  int lflag = 0, np = 0, rc = 0; for (int i = 1; i < argc; i++)
+  if (!strcmp(argv[i], "-l")) lflag = 1; else np++; if (!np) return ls_one(".", lflag, 0);
+  for (int i = 1; i < argc; i++) if (strcmp(argv[i], "-l")) rc |= ls_one(argv[i], lflag, np > 1); return rc;
 }
 static int b_cat(int argc, char **argv) {
-  char *buf = malloc(512); long n; int rc = 0; if (!buf) return 1; if (argc == 1) {
+  char *buf = malloc(640), *a = buf + 512; long n; int rc = 0; if (!buf) return 1; if (argc == 1) {
     while ((n = read(0, buf, 512)) > 0) write(1, buf, n); free(buf); return 0;
   } for (int i = 1; i < argc; i++) {
-    char a[128]; struct fobj *f; int r = apath(argv[i], a) ? E_INVAL : fopen(a, O_RDONLY, &f); if (r) {
+    struct fobj *f; int r = apath(argv[i], a) ? E_INVAL : fopen(a, O_RDONLY, &f); if (r) {
       print_err("cat", argv[i], r); rc = 1; continue;
     } while ((n = fread(f, buf, 512)) > 0) if (write(1, buf, n) < 0) break; if (n < 0) {
       print_err("cat", argv[i], (int)n); rc = 1;
@@ -444,10 +455,10 @@ static int b_test(int argc, char **argv) {
   } char **a = argv + 1; int n = argc - 1, neg = (n > 0 && !strcmp(a[0], "!")); if (neg) {
     a++; n--;
   } int r = 0; if (n == 1) r = a[0][0] != 0; else if (n == 2) {
-    char ab[128]; struct vnode vn; const char *op = a[0];
+    struct vnode vn; const char *op = a[0];
     if (!strcmp(op, "-z")) r = a[1][0] == 0; else if (!strcmp(op, "-n")) r = a[1][0] != 0;
     else if (!strcmp(op, "-e") || !strcmp(op, "-f") || !strcmp(op, "-d")) {
-      r = !apath(a[1], ab) && !vfs_stat(ab, &vn);
+      char *ab = malloc(128); r = ab && !apath(a[1], ab) && !vfs_stat(ab, &vn); free(ab);
       if (r && op[1] != 'e') r = vn.type == (op[1] == 'f' ? KT_FILE : KT_DIR);
     } else {
       printf("test: unknown operator %s\n", op); return 2;
@@ -466,14 +477,14 @@ static int b_test(int argc, char **argv) {
   } return (r ^ neg) ? 0 : 1;
 }
 static int b_read(int argc, char **argv) {
-  char line[200], c = 0; int n = 0; while (n < 199 && read(0, &c, 1) == 1 && c != '\n') line[n++] = c;
-  line[n] = 0; env_set(shell_current(), argc > 1 ? argv[1] : "REPLY", line);
+  char *line = malloc(200), c = 0; int n = 0; if (!line) return 1; while (n < 199 && read(0, &c, 1) == 1 && c != '\n') line[n++] = c;
+  line[n] = 0; env_set(shell_current(), argc > 1 ? argv[1] : "REPLY", line); free(line);
   return (n == 0 && c != '\n') ? 1 : 0;
 }
 static int b_source(int argc, char **argv) {
-  char a[128]; if (argc < 2) {
+  if (argc < 2) {
     puts("usage: source file [args]\n"); return 1;
-  } return apath(argv[1], a) ? 1 : run_script(shell_current(), a, argc - 1, argv + 1);
+  } char *a = malloc(128); int r = (a && !apath(argv[1], a)) ? run_script(shell_current(), a, argc - 1, argv + 1) : 1; free(a); return r;
 }
 static int b_time(int argc, char **argv) {
   if (argc < 2) {
@@ -484,13 +495,13 @@ static int b_time(int argc, char **argv) {
   return r;
 }
 static int b_type(int argc, char **argv) {
-  struct shell *sh = shell_current(); int rc = 0; char p[128]; for (int i = 1; i < argc; i++) {
+  struct shell *sh = shell_current(); int rc = 0; char *p = malloc(128); if (!p) return 1; for (int i = 1; i < argc; i++) {
     const char *al = alias_get(sh, argv[i]); if (al) printf("%s is an alias for '%s'\n", argv[i], al);
     else if (find_builtin(argv[i])) printf("%s is a shell builtin\n", argv[i]);
     else if (!path_find(argv[i], p)) printf("%s is %s\n", argv[i], p); else {
       printf("%s: not found\n", argv[i]); rc = 1;
     }
-  } return rc;
+  } free(p); return rc;
 }
 static int b_help(int c, char **v);
 static const struct builtin builtins[] = {
@@ -576,9 +587,9 @@ static int apply_redirs(struct shell *sh, struct redir *r, struct iov *io) {
         puts("sh: bad fd duplication\n"); return 1;
       } struct fobj *src = io->f[r->dupfd] ? io->f[r->dupfd] : &stdio_fds[r->dupfd];
       if (io->f[r->fd]) fclose(io->f[r->fd]); io->f[r->fd] = fref(src); continue;
-    } char *t = expand_one(sh, r->target), ab[128]; struct fobj *f;
+    } char *t = expand_one(sh, r->target), *ab = malloc(128); struct fobj *f;
     int fl = r->kind == R_IN ? O_RDONLY : (O_WRONLY | O_CREAT | (r->kind == R_APP ? O_APPEND : O_TRUNC));
-    int e = apath(t, ab); if (!e) e = fopen(ab, fl, &f); if (e) {
+    int e = ab ? apath(t, ab) : E_NOMEM; if (!e) e = fopen(ab, fl, &f); free(ab); if (e) {
       print_err("sh", t, e); free(t); return 1;
     } free(t); if (io->f[r->fd]) fclose(io->f[r->fd]); io->f[r->fd] = f;
   } return 0;
@@ -609,8 +620,11 @@ static int spawn_sh(const char *path, char **argv, struct iov *io, int pgid, con
     print_err("sh", who, pid); return 0;
   } return pid;
 }
-static int spawn_argv(struct shell *sh, int argc, char **argv, struct iov *io, int pgid) {
-  char path[128], shp[20], *av[20]; int n = 0; ptr_text(shp, sizeof shp, sh); if (find_builtin(argv[0])) {
+struct sa {
+  char path[128], shp[20], *av[20];
+};
+static int spawn_argv_(struct shell *sh, int argc, char **argv, struct iov *io, int pgid, struct sa *s) {
+  char *path = s->path, *shp = s->shp, **av = s->av; int n = 0; ptr_text(shp, 20, sh); if (find_builtin(argv[0])) {
     av[n++] = "sh"; av[n++] = "--builtin"; av[n++] = shp;
     for (int i = 0; i < argc && n < 19; i++) av[n++] = argv[i];
     av[n] = 0; return spawn_sh("/os/prog/sh", av, io, pgid, argv[0]);
@@ -622,6 +636,9 @@ static int spawn_argv(struct shell *sh, int argc, char **argv, struct iov *io, i
     av[n] = 0; return spawn_sh("/os/prog/sh", av, io, pgid, argv[0]);
   } int pid = spawn_sh(path, argv, io, pgid, argv[0]); if (!pid) sh->status = 126; return pid;
 }
+static int spawn_argv(struct shell *sh, int argc, char **argv, struct iov *io, int pgid) {
+  struct sa *s = malloc(sizeof *s); if (!s) return 0; int r = spawn_argv_(sh, argc, argv, io, pgid, s); free(s); return r;
+}
 static int spawn_node(struct node *n, struct iov *io, int pgid) {
   char shptr[20], nodeptr[20]; ptr_text(shptr, sizeof shptr, shell_current());
   ptr_text(nodeptr, sizeof nodeptr, n); char *av[] = {"sh", "--node", shptr, nodeptr, 0};
@@ -631,7 +648,7 @@ static int wait_fg(int *pids, int n, int pgid) {
   int st = 0; term_set_fg(0, pgid); for (int i = 0; i < n; i++)
   if (pids[i]) wait_status(pids[i], &st, 0); term_set_fg(0, 0); if (st == 130) puts("^C\n"); return st;
 }
-static void job_add(struct shell *sh, int *pids, int n, int pgid, const char *text, struct prog *pg) {
+static NOINL void job_add(struct shell *sh, int *pids, int n, int pgid, const char *text, struct prog *pg) {
   for (int i = 0; i < 8; i++) if (!sh->jobs[i].id) {
     struct job *j = &sh->jobs[i];
     *j = (struct job){.id = ++sh->next_job, .pgid = pgid, .text = dups(text), .pg = pg};
@@ -702,6 +719,7 @@ static int run_simple_inline(struct shell *sh, struct node *c, struct prog *pg, 
   job_add(sh, &pid, 1, pid, text, pg); else st = wait_fg(&pid, 1, pid); done: iov_release(&io); vfree(&av);
   assign_restore(sh, sv, ns, 0); return st;
 }
+static int run_multi(struct shell *sh, struct node *p, int bg, struct prog *pg, const char *text);
 static int run_pipeline(struct shell *sh, struct node *p, int bg, struct prog *pg, const char *text) {
   if (!p->a->next) {
     struct node *c = p->a; int st = 0; if (c->type == N_CMD)
@@ -710,7 +728,10 @@ static int run_pipeline(struct shell *sh, struct node *p, int bg, struct prog *p
       iov_release(&io); if (bg && pid) job_add(sh, &pid, 1, pid, text, pg); else if (!bg)
       st = pid ? wait_fg(&pid, 1, pid) : 1;
     } else st = run_compound_inline(sh, c, pg); return p->neg ? !st : st;
-  } int pids[8], np = 0, pgid = 0; struct fobj *prev_r = 0;
+  } return run_multi(sh, p, bg, pg, text);
+}
+static NOINL int run_multi(struct shell *sh, struct node *p, int bg, struct prog *pg, const char *text) {
+  int pids[8], np = 0, pgid = 0; struct fobj *prev_r = 0;
   for (struct node *c = p->a; c && np < 8; c = c->next) {
     struct fobj *r = 0, *w = 0; if (c->next && pipe_files(&r, &w)) {
       puts("sh: cannot create pipe\n"); break;
@@ -753,10 +774,10 @@ static int run_text_body(struct shell *sh, const char *text, int *incomplete) {
   } else if (r < 0) {
     printf("\x1b[91msh: %s\x1b[0m\n", err); st = 2;
   } else if (r == 0) {
-    char save[48]; strlcpy(save, sh->curtext, sizeof save);
+    char *save = dups(sh->curtext);
     const char *nl = strchr(text, '\n'); size_t l = nl ? (size_t)(nl - text) : len;
     if (l > 47) l = 47; memcpy(sh->curtext, text, l);
-    sh->curtext[l] = 0; st = run_list(sh, root, pg); strlcpy(sh->curtext, save, sizeof save);
+    sh->curtext[l] = 0; st = run_list(sh, root, pg); if (save) strlcpy(sh->curtext, save, sizeof sh->curtext); free(save);
   } prog_unref(pg); return st;
 }
 struct rtx {
@@ -796,18 +817,16 @@ static int run_argv(struct shell *sh, int argc, char **argv) {
 /* ---------------- line editor & entry ---------------- */
 static void tw(struct shell *sh, const char *s, size_t n) { term_write(sh->term, s, n); }
 static void trep(struct shell *sh, char c, int n) {
-  char b[64]; while (n > 0) {
-    int k = n > 64 ? 64 : n; memset(b, c, k); tw(sh, b, k); n -= k;
+  char b[16]; while (n > 0) {
+    int k = n > 16 ? 16 : n; memset(b, c, k); tw(sh, b, k); n -= k;
   }
 }
 static void refresh(struct shell *sh, const char *buf, int len, int oldcur, int cur, int erase) {
   trep(sh, '\b', oldcur); tw(sh, buf, len); trep(sh, ' ', erase); trep(sh, '\b', len + erase - cur);
 }
 static void show_prompt(struct shell *sh) {
-  char b[220]; const char *c = sh->status ? "91" : "92"; strlcpy(b, "\x1b[", sizeof b); append(b, sizeof b, c);
-  append(b, sizeof b, "m[pebble\x1b[0m \x1b[96m"); append(b, sizeof b, sh->cwd);
-  append(b, sizeof b, "\x1b["); append(b, sizeof b, c);
-  append(b, sizeof b, "m]\x1b[93m $ \x1b[0m"); tw(sh, b, strlen(b));
+  const char *c = sh->status ? "91" : "92"; out(sh, "\x1b["); out(sh, c); out(sh, "m[pebble\x1b[0m \x1b[96m"); out(sh, sh->cwd);
+  out(sh, "\x1b["); out(sh, c); out(sh, "m]\x1b[93m $ \x1b[0m");
 }
 static void hist_add(struct shell *sh, const char *l) {
   if (!*l || (sh->hist_n && !strcmp(sh->hist[(sh->hist_n - 1) % 16], l))) return;
@@ -816,7 +835,7 @@ static void hist_add(struct shell *sh, const char *l) {
 struct cs {
   char cand[64][44], dirpart[128], prefix[44], nw[200], ab[128];
 };
-static int complete(struct shell *sh, char *buf, int *len, int *curp, int max) {
+static NOINL int complete(struct shell *sh, char *buf, int *len, int *curp, int max) {
   if (*curp != *len) return 0; int ws = *len, first = 1, n = 0, res = 0;
   while (ws > 0 && buf[ws - 1] != ' ') ws--; for (int i = 0; i < ws; i++) if (buf[i] != ' ') first = 0;
   char *word = buf + ws; int wl = *len - ws;
@@ -828,7 +847,7 @@ static int complete(struct shell *sh, char *buf, int *len, int *curp, int max) {
     for (int i = 0; i < sh->kv_n && n < 64; i++)
     if (sh->kv[i].alias && !strncmp(sh->kv[i].k, c->prefix, wl)) strlcpy(c->cand[n++], sh->kv[i].k, 44);
     struct kdirent d; const char *pp = env_get("PATH"); if (!pp) pp = "/os/prog"; while (*pp) {
-      char dir[64]; int l = 0; while (*pp && *pp != ':' && l < 63) dir[l++] = *pp++;
+      char *dir = c->ab; int l = 0; while (*pp && *pp != ':' && l < 63) dir[l++] = *pp++;
       dir[l] = 0; if (*pp == ':') pp++; for (int i = 0; vfs_readdir(dir, i, &d) == 0 && n < 64; i++)
       if (d.type == KT_FILE && !strncmp(d.name, c->prefix, wl)) strlcpy(c->cand[n++], d.name, 44);
     }

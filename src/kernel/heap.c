@@ -21,36 +21,36 @@ typedef char chk_hdr[
 static u32 bins[NBINS];
 static u32 binmap;
 static u64 lo, hi;
-
-static inline hblk *bptr(u32 o) { return o == NIL ? 0 : (hblk *)(lo + o); }
+static inline hblk  *bptr(u32 o) { return (hblk *)(lo + o); }
 static inline size_t up(size_t n) { return (n + 15) & ~15UL; }
 static inline size_t bsz(hblk *b) { return b->szf & ~15u; }
-static inline int isfree(hblk *b) { return b->szf & FREE; }
-static inline int bidx_flr(size_t n) { return 31 ^ __builtin_clz((u32)(n >> 4)); }
-static inline void setsz(hblk *b, size_t n) {b->szf = (u32)n | (b->szf & 15u); b->bin = bidx_flr(n); }
-static inline void setfree(hblk *b, int f) {b->szf = (b->szf & ~15u) | (f ? FREE : 0); }
-static inline hblk *nxt(hblk *b) {return (hblk *)(b->data + bsz(b)); }
-static inline void sync_nxt(hblk *b) {hblk *n = nxt(b); if ((u64)n < hi) n->prev_size = (u32)bsz(b); }
-static inline hblk *hdr_of(void *p) {return p ? (hblk *)((u8 *)p - HDR) : 0; }
+static inline int    isfree(hblk *b) { return b->szf & FREE; }
+static inline int    bidx_flr(size_t n) { return 31 ^ __builtin_clz((u32)(n >> 4)); }
+static inline void   setsz(hblk *b, size_t n) {b->szf = (u32)n | (b->szf & 15u); b->bin = bidx_flr(n); }
+static inline void   setfree(hblk *b, int f) {b->szf = (b->szf & ~15u) | (f ? FREE : 0); }
+static inline hblk  *nxt(hblk *b) {return (hblk *)(b->data + bsz(b)); }
+static inline void   sync_nxt(hblk *b) {hblk *n = nxt(b); if ((u64)n < hi) n->prev_size = (u32)bsz(b); }
+static inline hblk  *hdr_of(void *p) {return p ? (hblk *)((u8 *)p - HDR) : 0; }
 
-/* add=1: insert; add=0: unlink */
-static void binop(hblk *b, int add) {
+static inline void bin_ins(hblk *b) {
   int i = b->bin;
-  u32 self = b->off, p, n;
-  if (add) goto ins;
-  p = b->prev; n = b->next;
-  if (p != NIL) ((hblk *)(lo + p))->next = n;
-  else bins[i] = n;
-  if (n != NIL) ((hblk *)(lo + n))->prev = p;
-  if (bins[i] == NIL) binmap &= ~(1u << i);
-  setfree(b, 0);
-  return;
-ins:
+  u32 self = b->off, h = bins[i];
   setfree(b, 1);
-  b->prev = NIL; b->next = bins[i];
-  if (b->next != NIL) ((hblk *)(lo + b->next))->prev = self;
+  b->prev = NIL;
+  b->next = h;
+  if (h != NIL) bptr(h)->prev = self;
   bins[i] = self;
   binmap |= 1u << i;
+}
+
+static inline void bin_del(hblk *b) {
+  int i = b->bin;
+  u32 p = b->prev, n = b->next;
+  if (p != NIL) bptr(p)->next = n;
+  else bins[i] = n;
+  if (n != NIL) bptr(n)->prev = p;
+  if (bins[i] == NIL) binmap &= ~(1u << i);
+  setfree(b, 0);
 }
 
 static void split(hblk *b, size_t n) {
@@ -63,14 +63,14 @@ static void split(hblk *b, size_t n) {
   r->bin = bidx_flr(bsz(r));
   setsz(b, n);
   sync_nxt(r);
-  binop(r, 1);
+  bin_ins(r);
 }
 
 static int merge_nxt(hblk *b, size_t need) {
   hblk *n = nxt(b);
   if ((u64)n >= hi || !isfree(n) || bsz(b) + HDR + bsz(n) < need)
     return 0;
-  binop(n, 0);
+  bin_del(n);
   setsz(b, bsz(b) + HDR + bsz(n));
   sync_nxt(b);
   return 1;
@@ -81,7 +81,7 @@ static hblk *coalesce(hblk *b) {
   if (b->off) {
     hblk *p = (hblk *)((u8 *)b - HDR - b->prev_size);
     if (isfree(p)) {
-      binop(p, 0);
+      bin_del(p);
       setsz(p, bsz(p) + HDR + bsz(b));
       sync_nxt(b = p);
     }
@@ -91,19 +91,14 @@ static hblk *coalesce(hblk *b) {
 
 void heap_init(void *base, size_t sz) {
   memset(bins, 0xFF, sizeof(bins));
-  binmap = lo = hi = 0;
-  u64 raw = (u64)base;
-  size_t skip = (size_t)(-raw & 15);
-  if (sz > (u64)-1 - raw || skip >= sz) return;
-  sz = (sz - skip) & ~15UL;
-  if (sz > MAXSZ + HDR) sz = MAXSZ + HDR;
-  if (sz < HDR + ALIGN) return;
-  hblk *b = (hblk *)(lo = raw + skip);
+  binmap = 0;
+  lo = (u64)base;
   hi = lo + sz;
+  hblk *b = (hblk *)lo;
   b->szf = (u32)(sz - HDR);
   b->prev_size = b->off = 0;
   b->bin = bidx_flr(bsz(b));
-  binop(b, 1);
+  bin_ins(b);
 }
 
 void *kmalloc(size_t n) {
@@ -118,12 +113,12 @@ void *kmalloc(size_t n) {
     h = bins[__builtin_ctz(m)];
   }
   b = bptr(h);
-  binop(b, 0);
+  bin_del(b);
   split(b, n);
   return b->data;
 }
 
-void kfree(void *p) {hblk *b = hdr_of(p); if (b) binop(coalesce(b), 1); }
+void kfree(void *p) { hblk *b = hdr_of(p); if (b) bin_ins(coalesce(b)); }
 
 void *kcalloc(size_t n, size_t m) {
   if (m && n > (size_t)-1 / m) return 0;

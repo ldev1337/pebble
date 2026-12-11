@@ -1,4 +1,5 @@
 #include "kernel.h"
+void kbench(void *arg);
 static void spawn_shell(int t){
     char tn[2] = { (char)('0' + t), 0 }; char *av[3] = { "sh", tn, 0 };
     struct fobj *tty = fo_new(F_TTY); tty->term = t;
@@ -21,8 +22,11 @@ void kmain(void){
     if (r) { klog("vfs: SlabFS mount failed (%s)\n", kstrerror(r)); panic("mount failed"); }
     klog("vfs: / slabfs(rw)  /tmp ramfs  /proc procfs\n");
     input_init();
+    interrupts_disable();
+    thread_create(kbench, 0);
+    schedule();
     for (int t = 0; t < 3; t++) spawn_shell(t);
     term_layout(1);
     interrupts_enable();
-    for (;;) arch_idle();                                 /* idle task: runs whenever nothing else can */
+    for (;;) arch_idle();
 }

@@ -1,5 +1,5 @@
  ____      _     _     _
 |  _ \ ___| |__ | |__ | | ___    Pebble 0.2 -- preemptive, single core, tiny
-| |_) / _ \ '_ \| '_ \| |/ _ \   help | ls /os/prog | tetris | top | bench | edit /home/notes.txt
-|  __/  __/ |_) | |_) | |  __/   Ctrl-B 1/2/3 splits the screen, o = next pane, F1-F3 = focus
-|_|   \___|_.__/|_.__/|_|\___|
+| |_) / _ \ '_ \| '_ \| |/ _ \   help | ls /os/prog | tetris | top | 
+|  __/  __/ |_) | |_) | |  __/   bench | edit /home/notes.txt
+|_|   \___|_.__/|_.__/|_|\___|   Ctrl-B 1/2/3 splits the screen, F1-F3 = focus

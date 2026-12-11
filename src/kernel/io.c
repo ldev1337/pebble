@@ -28,7 +28,6 @@ void fo_put(struct fobj *f){
     }
     f->ref = 0; f->type = F_NONE;
 }
-
 long fo_read(struct fobj *f, void *buf, size_t n){
     switch (f->type) {
     case F_TTY: return term_cooked_read(f->term, buf, n);
@@ -40,9 +39,14 @@ long fo_read(struct fobj *f, void *buf, size_t n){
     case F_PIPE_R: {
         struct pipe *p = f->pipe;
         while (!p->n) { if (!p->writers) return 0; block_on(p); }
-        size_t c = 0; u8 *d = buf;
-        while (c < n && p->n) { d[c++] = p->buf[p->r]; p->r = (p->r + 1) & 4095; p->n--; }
-        wake(p); return (long)c; }
+        size_t c = n < p->n ? n : p->n;
+        size_t first = 4096 - p->r;
+        if (first >= c) memcpy(buf, p->buf + p->r, c); 
+        else { memcpy(buf, p->buf + p->r, first);
+               memcpy((u8 *)buf + first, p->buf, c - first);}
+        p->r = (p->r + (unsigned)c) & 4095; p->n -= (unsigned)c;
+        wake(p);
+        return (long)c; }
     }
     return E_BADF;
 }
@@ -62,7 +66,14 @@ long fo_write(struct fobj *f, const void *buf, size_t n){
         while (c < n) {
             while (p->n == 4096) { if (!p->readers) return E_PIPE; block_on(p); }
             if (!p->readers) return E_PIPE;
-            while (c < n && p->n < 4096) { p->buf[p->w] = s[c++]; p->w = (p->w + 1) & 4095; p->n++; }
+            size_t chunk = n - c, avail = 4096 - p->n;
+            if (chunk > avail) chunk = avail;
+            size_t first = 4096 - p->w;
+            if (first >= chunk) memcpy(p->buf + p->w, s + c, chunk);
+            else { memcpy(p->buf + p->w, s + c, first);
+                   memcpy(p->buf, s + c + first, chunk - first);}
+            p->w = (p->w + (unsigned)chunk) & 4095; p->n += (unsigned)chunk;
+            c += chunk;
             wake(p);
         }
         return (long)c; }
