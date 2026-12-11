@@ -128,4 +128,5 @@ void isr_dispatch(struct regs *r){
     if (r->rflags & 0x200) schedule();                   /* interrupted preemptible code (user/idle) */
 }
 
-void timer_tick(void){ tick_count++; if (tick_count % 100 == 0) mux_tick(); }
+static u32 mux_subtick = 100;
+void timer_tick(void){tick_count++; if (--mux_subtick == 0) {mux_subtick = 100; mux_tick(); }}

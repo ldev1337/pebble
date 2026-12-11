@@ -49,9 +49,10 @@ static void rq_remove(struct task *t){
     t->queued = 0; t->rq_next = 0;
 }
 
-u64 uptime_ms(void){ return (clock_counter() - boot_ticks) / clock_khz; }
-
+static u64 clock_khz_mul;
+u64 uptime_ms(void){return (u64)(((__uint128_t)(clock_counter() - boot_ticks) * clock_khz_mul) >> 84); }
 void sched_init(void){
+    clock_khz_mul = ((1ULL << 63) / clock_khz) << 21;
     task_cap = proc_cap = 0; tasks = 0; procs = 0; next_wake = ~0ULL;
     if (!(tasks = grow(0, &task_cap, 16)) || !(procs = grow(0, &proc_cap, 8))) panic("scheduler registry allocation failed");
     tasks[0] = cur = &idle; procs[0] = &kernel_proc;

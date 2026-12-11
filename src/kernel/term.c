@@ -50,7 +50,9 @@ static void newline(struct term *t){
     if (++t->row >= t->rows) { t->row = t->rows - 1; scroll_buf(t, 1); blit(t); }
 }
 static void clear_range(struct term *t, int from, int to){            /* cell indexes [from,to) */
-    for (int i = from; i < to; i++) cell(t, i / COLS, i % COLS, attr_of(t) | ' ');
+    if (from >= to) return; u16 v = attr_of(t) | ' '; int r = 0, c = from;
+    while (c >= COLS) { c -= COLS; r++; }
+    for (int i = from; i < to; i++) {cell(t, r, c, v); if (++c == COLS) { c = 0; r++; }}
 }
 static void sgr(struct term *t, int a){
     if (a == 0) { t->fg = 7; t->bg = 0; t->inv = 0; }
@@ -96,7 +98,7 @@ static void putc_t(struct term *t, u8 c){
     case '\n': newline(t); break;
     case '\r': t->col = 0; break;
     case '\b': if (t->col > 0) t->col--; else if (t->row > 0) { t->row--; t->col = COLS - 1; } break;
-    case '\t': { int n = 4 - t->col % 4; while (n--) { cell(t, t->row, t->col, attr_of(t) | ' '); if (++t->col >= COLS) newline(t); } } break;
+        case '\t': { int n = 4 - ((unsigned)t->col & 3); while (n--) { cell(t, t->row, t->col, attr_of(t) | ' '); if (++t->col >= COLS) newline(t); } } break;
     case 7: break;
     default:
         cell(t, t->row, t->col, attr_of(t) | c);
@@ -121,12 +123,14 @@ static void draw_hdr(int i){
     int n = ksnprintf(b, sizeof b, " VT%d sh        ", i + 1);
     if (i == 0 || nvis == 1) {
         usize u, f, bl; heap_stats(&u, &f, &bl);
-        u64 up = uptime_ms() / 1000;
+        u64 ms = uptime_ms();
+        u64 up = (u64)(((__uint128_t)ms * 0x83126E978D4FDF3BULL) >> 73); /* ms / 1000 */
+        u64 mins = (u64)(((__uint128_t)up * 0x8888888888888889ULL) >> 69); /* up / 60 */
+        u64 hrs  = (u64)(((__uint128_t)mins * 0x8888888888888889ULL) >> 69); /* mins / 60 */
+        unsigned sec = (unsigned)(up - mins * 60); unsigned min = (unsigned)(mins - hrs * 60);
         int load = sched_load();
         int live = 0; for (usize k = 0; k < proc_cap; k++) if (procs[k] && procs[k]->state == P_RUN) live++;
-        ksnprintf(b + n, sizeof b - n, " cpu %3d%%  mem %luK/%luM  up %02lu:%02lu:%02lu  procs %d ",
-                  load, (unsigned long)(u >> 10), (unsigned long)((u + f) >> 20),
-                  (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60), live);
+        ksnprintf(b + n, sizeof b - n, " cpu %3d%%  mem %luK/%luM  up %02lu:%02u:%02u  procs %d ", load, (unsigned long)(u >> 10), (unsigned long)((u + f) >> 20), (unsigned long)hrs, min, sec, live);
     } else ksnprintf(b + n, sizeof b - n, " ^B 1/2/3 split  o next  F1-F3 focus");
     put_row(t->hdr, b, i == focus ? 0x1F : 0x70);
 }
@@ -139,12 +143,12 @@ static void set_rows(struct term *t, int h){
     t->rows = h;
 }
 void term_layout(int n){
+    static const u8 base_tbl[4]  = { 0, 24, 11, 7 }; /* (25 - n) / n */
+    static const u8 extra_tbl[4] = { 0,  0,  1, 1 }; /* (25 - n) % n */
     if (n < 1) n = 1; if (n > NT) n = NT;
-    nvis = n; int avail = ROWS - n, base = avail / n, extra = avail % n, y = 0;
-    for (int i = 0; i < NT; i++) {
-        if (i < n) { int h = base + (i < extra); T[i].hdr = y; T[i].top = y + 1; set_rows(&T[i], h); y += h + 1; }
-        else T[i].top = -1;
-    }
+    nvis = n; int base = base_tbl[n], extra = extra_tbl[n], y = 0;
+    for (int i = 0; i < NT; i++) { if (i < n) { int h = base + (i < extra); T[i].hdr = y; T[i].top = y + 1; set_rows(&T[i], h); y += h + 1; }
+                                   else T[i].top = -1;}
     if (focus >= n) focus = n - 1;
     for (int i = 0; i < n; i++) { blit(&T[i]); draw_hdr(i); }
     hwcursor();
@@ -191,7 +195,7 @@ void input_key(int key){
     if (prefix) {
         prefix = 0;
         if (key >= '1' && key <= '3') term_layout(key - '0');
-        else if (key == 'o' || key == '\t') { focus = (focus + 1) % nvis; term_layout(nvis); }
+        else if (key == 'o' || key == '\t') { focus = (focus + 1 >= nvis) ? 0 : focus + 1; term_layout(nvis); }
         else if (key == 2) term_push(focus, 2);
         return;
     }

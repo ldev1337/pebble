@@ -1,5 +1,5 @@
 #include "kernel.h"
-
+static inline u64 div10_u64(u64 v) {return (u64)(((__uint128_t)v * 0xCCCCCCCCCCCCCCCDULL) >> 67);}
 const char *kstrerror(int e){
     static const struct { int e; const char *s; } t[] = {
         { E_NOENT, "no such file or directory" }, { E_IO, "I/O error" }, { E_NOEXEC, "exec format error" },
@@ -43,8 +43,8 @@ int kvsnprintf(char *buf, usize n, const char *fmt, va_list ap){
                 if (*fmt != 'u') base = 16;
             }
             char r[24]; int k = 0;
-            do { int dg = (int)(v % base); r[k++] = dg < 10 ? '0' + dg : (up ? 'A' : 'a') + dg - 10; v /= base; } while (v);
-            while (k) tmp[len++] = r[--k];
+            if (base == 16) do { r[k++] = (up ? "0123456789ABCDEF" : "0123456789abcdef")[v & 15]; v >>= 4; } while (v);
+            else do {u64 q = div10_u64(v); r[k++] = '0' + (char)(v - q * 10); v = q; } while (v); while (k) tmp[len++] = r[--k];
             break; }
         case '%': tmp[0] = '%'; len = 1; break;
         default: PUT('%'); if (*fmt) PUT(*fmt); else fmt--; continue;

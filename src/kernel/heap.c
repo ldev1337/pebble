@@ -101,7 +101,7 @@ void heap_init(void *base, usize sz) {
   bin_ins(b);
 }
 
-void *kmalloc(usize n) {
+__attribute__((noinline)) void *kmalloc(usize n) {
   int f; u32 h, m; hblk *b;
   if (!n || n > MAXSZ) return 0;
   n = up(n);
