@@ -162,14 +162,13 @@ static char *capture(struct shell *sh, const char *text, usize len) {
   char *t = malloc(len + 97), *path, *pid, *cid; if (!t) return 0; memcpy(t, text, len); t[len] = 0;
   path = t + len + 1; pid = path + 64; cid = pid + 16; itoa(getpid(), pid, 16); itoa(++sh->cap_id, cid, 16);
   join3(path, 64, "/tmp/.shcap-", pid, "-"); append(path, 64, cid);
-  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC); if (fd < 0) {
-    free(t); return 0;
-  } int save = fd_save(1); if (save < 0 || dup2(fd, 1) < 0) {
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC); if (fd < 0) {free(t); return 0; } 
+  int save = fd_save(1); if (save < 0 || dup2(fd, 1) < 0) {
     if (save >= 0) fd_restore(save, 1); close(fd); unlink(path); free(t); return 0;
   } close(fd); int inc = 0; sh->status = run_text(sh, t, &inc);
-  fd_restore(save, 1); fd = open(path, O_RDONLY); unlink(path); free(t);
-  if (fd < 0) return dupn("", 0); char *r = readfd(fd, 0);
-  close(fd); if (!r) return 0; usize n = strlen(r); while (n && r[n - 1] == '\n') n--; r[n] = 0; return r;
+  fd_restore(save, 1); fd = open(path, O_RDONLY); free(t);
+  if (fd < 0) { unlink(path); return dupn("", 0); } char *r = readfd(fd, 0);
+  close(fd); unlink(path); if (!r) return 0; usize n = strlen(r); while (n && r[n - 1] == '\n') n--; r[n] = 0; return r;
 }
 static const char *special_var(struct shell *sh, char c, char *buf) {
   if (c == '?') {
