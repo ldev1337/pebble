@@ -32,7 +32,7 @@ static void del_line(int at){
     if (nl == 0) new_line_at(0, "", 0);
 }
 static void load(const char *f){
-    size_t n = 0; char *b = slurp(f, &n);
+    usize n = 0; char *b = slurp(f, &n);
     if (!b) { new_line_at(0, "", 0); return; }
     char *p = b, *l;
     while ((l = nextline(&p))) new_line_at(nl, l, (int)strlen(l));

@@ -1,7 +1,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-void *memcpy(void *dest, const void *src, size_t n){
+void *memcpy(void *dest, const void *src, usize n){
     void *result = dest;
     __asm__ volatile("cld; rep movsb"
                      : "+D"(dest), "+S"(src), "+c"(n)
@@ -10,9 +10,9 @@ void *memcpy(void *dest, const void *src, size_t n){
     return result;
 }
 
-void *memmove(void *dest, const void *src, size_t n){
+void *memmove(void *dest, const void *src, usize n){
     void *result = dest;
-    uintptr_t to = (uintptr_t)dest, from = (uintptr_t)src;
+    uptr to = (uptr)dest, from = (uptr)src;
     if (to < from || to - from >= n) {
         __asm__ volatile("cld; rep movsb"
                          : "+D"(dest), "+S"(src), "+c"(n)
@@ -29,7 +29,7 @@ void *memmove(void *dest, const void *src, size_t n){
     return result;
 }
 
-void *memset(void *dest, int value, size_t n){
+void *memset(void *dest, int value, usize n){
     void *result = dest;
     __asm__ volatile("cld; rep stosb"
                      : "+D"(dest), "+c"(n)
@@ -38,9 +38,9 @@ void *memset(void *dest, int value, size_t n){
     return result;
 }
 
-int memcmp(const void *a, const void *b, size_t n){
+int memcmp(const void *a, const void *b, usize n){
     const unsigned char *left = a, *right = b;
-    size_t remaining = n;
+    usize remaining = n;
     __asm__ volatile("cld; repe cmpsb"
                      : "+S"(left), "+D"(right), "+c"(remaining)
                      :

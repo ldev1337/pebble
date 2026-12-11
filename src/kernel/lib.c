@@ -11,8 +11,8 @@ const char *kstrerror(int e){
     return "error";
 }
 
-int kvsnprintf(char *buf, size_t n, const char *fmt, va_list ap){
-    size_t o = 0;
+int kvsnprintf(char *buf, usize n, const char *fmt, va_list ap){
+    usize o = 0;
 #define PUT(c) do { if (o + 1 < n) buf[o] = (c); o++; } while (0)
     for (; *fmt; fmt++) {
         if (*fmt != '%') { PUT(*fmt); continue; }
@@ -37,7 +37,7 @@ int kvsnprintf(char *buf, size_t n, const char *fmt, va_list ap){
             if (*fmt == 'd' || *fmt == 'i') {
                 long long sv = lng ? va_arg(ap, long long) : va_arg(ap, int);
                 if (sv < 0) { sign = '-'; v = (u64)(-sv); } else v = (u64)sv;
-            } else if (*fmt == 'p') { v = (u64)(uintptr_t)va_arg(ap, void *); base = 16; pfx = 1; }
+            } else if (*fmt == 'p') { v = (u64)(uptr)va_arg(ap, void *); base = 16; pfx = 1; }
             else {
                 v = lng ? va_arg(ap, unsigned long long) : va_arg(ap, unsigned int);
                 if (*fmt != 'u') base = 16;
@@ -61,7 +61,7 @@ int kvsnprintf(char *buf, size_t n, const char *fmt, va_list ap){
     return (int)o;
 #undef PUT
 }
-int ksnprintf(char *b, size_t n, const char *f, ...){
+int ksnprintf(char *b, usize n, const char *f, ...){
     va_list ap; va_start(ap, f); int r = kvsnprintf(b, n, f, ap); va_end(ap); return r;
 }
 int kprintf(const char *f, ...){

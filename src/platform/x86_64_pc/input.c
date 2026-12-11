@@ -18,9 +18,9 @@ void input_init(void){
     outb(0x60, cmd);
     while (inb(0x64) & 1) inb(0x60);
 }
-void console_write(const char *b, size_t n){
+void console_write(const char *b, usize n){
     if (!uart) return;
-    for (size_t i = 0; i < n; i++) {
+    for (usize i = 0; i < n; i++) {
         if (b[i] == '\n') { int t = 20000; while (!(inb(0x3FD) & 0x20) && --t) ; outb(0x3F8, '\r'); }
         int t = 20000; while (!(inb(0x3FD) & 0x20) && --t) ;
         outb(0x3F8, (u8)b[i]);

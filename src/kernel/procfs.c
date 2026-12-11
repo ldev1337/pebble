@@ -19,11 +19,11 @@ static int p_readdir(struct mount *m, const char *rel, int idx, struct kdirent *
 }
 static const char stch[] = "?RSBZ";
 
-static char *p_snapshot(const char *rel, size_t *len){
-    size_t cap = !strcmp(rel + 1, "tasks") ? 128 + task_cap * 80 : !strcmp(rel + 1, "procs") ? 128 + proc_cap * 112 : 8192;
+static char *p_snapshot(const char *rel, usize *len){
+    usize cap = !strcmp(rel + 1, "tasks") ? 128 + task_cap * 80 : !strcmp(rel + 1, "procs") ? 128 + proc_cap * 112 : 8192;
     char *b = kmalloc(cap); if (!b) return 0;
-    size_t o = 0; const char *nm = rel + 1;
-#define OUT(...) do { if (o < cap) { int z = ksnprintf(b + o, cap - o, __VA_ARGS__); o = z >= (int)(cap - o) ? cap - 1 : o + (size_t)z; } } while (0)
+    usize o = 0; const char *nm = rel + 1;
+#define OUT(...) do { if (o < cap) { int z = ksnprintf(b + o, cap - o, __VA_ARGS__); o = z >= (int)(cap - o) ? cap - 1 : o + (usize)z; } } while (0)
     if (!strcmp(nm, "version")) OUT("Pebble 0.2 (preemptive, single core)\n");
     else if (!strcmp(nm, "uptime")) { u64 ms = uptime_ms(); OUT("%lu.%03lu\n", (unsigned long)(ms / 1000), (unsigned long)(ms % 1000)); }
     else if (!strcmp(nm, "cpu")) {
@@ -32,25 +32,25 @@ static char *p_snapshot(const char *rel, size_t *len){
         OUT("vendor %s\nbrand %s\nclock_khz %lu\nctx_switches %lu\nsyscalls %lu\nirqs %lu\nticks %lu\n",
             v, bp, (unsigned long)clock_khz, (unsigned long)ctx_switches, (unsigned long)sys_calls, (unsigned long)irq_count, (unsigned long)tick_count);
     } else if (!strcmp(nm, "mem")) {
-        size_t u, f, bl; heap_stats(&u, &f, &bl);
+        usize u, f, bl; heap_stats(&u, &f, &bl);
         OUT("heap_total %lu\nheap_used %lu\nheap_free %lu\nheap_blocks %lu\n", (unsigned long)(u + f), (unsigned long)u, (unsigned long)f, (unsigned long)bl);
     } else if (!strcmp(nm, "tasks")) {
         OUT("clock_ticks %lu khz %lu\n", (unsigned long)(clock_counter() - boot_ticks), (unsigned long)clock_khz);
         OUT("TID PID S CYCLES NAME\n");
-        for (size_t i = 0; i < task_cap; i++) {
+        for (usize i = 0; i < task_cap; i++) {
             struct task *t = tasks[i]; if (!t || t->state == T_FREE) continue;
             OUT("%d %d %c %lu %s\n", t->tid, t->proc ? t->proc->pid : 0, stch[t->state], (unsigned long)t->cycles, t->name);
         }
     } else if (!strcmp(nm, "procs")) {
         OUT("PID PPID PGID TTY THR S UPTIME_MS NAME\n");
-        for (size_t i = 0; i < proc_cap; i++) {
+        for (usize i = 0; i < proc_cap; i++) {
             struct proc *p = procs[i]; if (!p || p->state == P_FREE) continue;
             OUT("%d %d %d %d %d %c %lu %s\n", p->pid, p->ppid, p->pgid, p->term, p->nthreads, p->state == P_ZOMBIE ? 'Z' : 'R',
                 (unsigned long)((clock_counter() - p->start_ticks) / clock_khz), p->name);
         }
     } else if (!strcmp(nm, "mounts")) { u32 fr, tot; slab_space(&fr, &tot);
         OUT("/ slabfs rw total_kib %u free_kib %u\n/tmp ramfs rw\n/proc procfs ro\n", tot / 2, fr / 2); }
-    else if (!strcmp(nm, "log")) { size_t n = klog_len; if (n > cap - 1) n = cap - 1; memcpy(b, klog_buf + klog_len - n, n); o = n; }
+    else if (!strcmp(nm, "log")) { usize n = klog_len; if (n > cap - 1) n = cap - 1; memcpy(b, klog_buf + klog_len - n, n); o = n; }
     else if (!strcmp(nm, "crash")) OUT("%s", crash_buf[0] ? crash_buf : "(none)\n");
     *len = o; return b;
 #undef OUT

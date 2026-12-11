@@ -1,7 +1,7 @@
 #ifndef PARSER_H
 #define PARSER_H
 #include "ulib.h"
-typedef uint8_t u8;
+typedef u8 u8;
 /* Shell grammar (recursive descent -> AST):
  *   list     := andor { (';' | '&' | NEWLINE) andor }
  *   andor    := pipeline { ('&&' | '||') pipeline }
@@ -21,7 +21,7 @@ struct node {
     struct redir *redirs;
     const char *name;
 };
-struct arena { char *p; size_t n, cap; };
+struct arena { char *p; usize n, cap; };
 /* returns 0 = ok, 1 = incomplete (needs more input), -1 = error (*err set) */
 int parse_program(const char *text, struct arena *ar, struct node **out, const char **err);
 const char *parse_skip_paren(const char *p);   /* p at '(' -> after matching ')' or NULL */

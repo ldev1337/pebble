@@ -3,8 +3,8 @@ enum { T_EOF, T_NL, T_WORD, T_OP };
 struct tok { int k; const char *s; int len; char op[3]; int fdpre; };
 struct ps { const char *p; struct arena *ar; const char *err; int incomplete, oom; struct tok la; int have; };
 
-static void *ar_alloc(struct ps *ps, size_t n){
-    struct arena *a = ps->ar; n = (n + 7) & ~(size_t)7;
+static void *ar_alloc(struct ps *ps, usize n){
+    struct arena *a = ps->ar; n = (n + 7) & ~(usize)7;
     if (a->n + n > a->cap) { ps->oom = 1; return 0; }
     void *r = a->p + a->n; a->n += n; memset(r, 0, n); return r;
 }

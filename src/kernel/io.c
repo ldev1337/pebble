@@ -28,7 +28,7 @@ void fo_put(struct fobj *f){
     }
     f->ref = 0; f->type = F_NONE;
 }
-long fo_read(struct fobj *f, void *buf, size_t n){
+long fo_read(struct fobj *f, void *buf, usize n){
     switch (f->type) {
     case F_TTY: return term_cooked_read(f->term, buf, n);
     case F_FILE: {
@@ -39,8 +39,8 @@ long fo_read(struct fobj *f, void *buf, size_t n){
     case F_PIPE_R: {
         struct pipe *p = f->pipe;
         while (!p->n) { if (!p->writers) return 0; block_on(p); }
-        size_t c = n < p->n ? n : p->n;
-        size_t first = 4096 - p->r;
+        usize c = n < p->n ? n : p->n;
+        usize first = 4096 - p->r;
         if (first >= c) memcpy(buf, p->buf + p->r, c); 
         else { memcpy(buf, p->buf + p->r, first);
                memcpy((u8 *)buf + first, p->buf, c - first);}
@@ -50,7 +50,7 @@ long fo_read(struct fobj *f, void *buf, size_t n){
     }
     return E_BADF;
 }
-long fo_write(struct fobj *f, const void *buf, size_t n){
+long fo_write(struct fobj *f, const void *buf, usize n){
     switch (f->type) {
     case F_TTY: term_write(f->term, buf, n); return (long)n;
     case F_FILE: {
@@ -62,13 +62,13 @@ long fo_write(struct fobj *f, const void *buf, size_t n){
             u8 *nb = krealloc(f->buf, nc); if (!nb) return E_NOMEM; f->buf = nb; f->cap = nc; }
         memcpy(f->buf + f->size, buf, n); f->size += (u32)n; f->buf[f->size] = 0; return (long)n; }
     case F_PIPE_W: {
-        struct pipe *p = f->pipe; const u8 *s = buf; size_t c = 0;
+        struct pipe *p = f->pipe; const u8 *s = buf; usize c = 0;
         while (c < n) {
             while (p->n == 4096) { if (!p->readers) return E_PIPE; block_on(p); }
             if (!p->readers) return E_PIPE;
-            size_t chunk = n - c, avail = 4096 - p->n;
+            usize chunk = n - c, avail = 4096 - p->n;
             if (chunk > avail) chunk = avail;
-            size_t first = 4096 - p->w;
+            usize first = 4096 - p->w;
             if (first >= chunk) memcpy(p->buf + p->w, s + c, chunk);
             else { memcpy(p->buf + p->w, s + c, first);
                    memcpy(p->buf, s + c + first, chunk - first);}
@@ -89,8 +89,8 @@ int fd_install(struct proc *p, struct fobj *f){
     fo_put(f); return E_NFILE;
 }
 static struct fobj *fdget(int fd){ return (fd < 0 || fd >= NFD) ? 0 : cur->proc->fd[fd]; }
-long io_read(int fd, void *buf, size_t n){ struct fobj *f = fdget(fd); return f ? fo_read(f, buf, n) : E_BADF; }
-long io_write(int fd, const void *buf, size_t n){ struct fobj *f = fdget(fd); return f ? fo_write(f, buf, n) : E_BADF; }
+long io_read(int fd, void *buf, usize n){ struct fobj *f = fdget(fd); return f ? fo_read(f, buf, n) : E_BADF; }
+long io_write(int fd, const void *buf, usize n){ struct fobj *f = fdget(fd); return f ? fo_write(f, buf, n) : E_BADF; }
 int io_open(const char *abs, int flags){
     struct fobj *f; int r = vfs_open(abs, flags, &f); if (r) return r;
     return fd_install(cur->proc, f);

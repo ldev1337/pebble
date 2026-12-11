@@ -25,7 +25,7 @@ static void out(struct shell *sh, const char *s) { term_write(sh->term, s, strle
 static int is_id(char c, int first) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (!first && c >= '0' && c <= '9');
 }
-static char *dupn(const char *s, size_t n) {
+static char *dupn(const char *s, usize n) {
   char *d = malloc(n + 1); if (d) {
     memcpy(d, s, n); d[n] = 0;
   } return d;
@@ -86,8 +86,8 @@ static void eb_put(struct eb *e, char c, u8 f) {
     e->cap = e->cap ? e->cap * 2 : 64; e->s = realloc(e->s, e->cap); e->f = realloc(e->f, e->cap);
   } e->s[e->n] = c; e->f[e->n++] = f;
 }
-static void eb_str(struct eb *e, const char *s, size_t n, u8 f) {
-  for (size_t i = 0; i < n; i++) eb_put(e, s[i], f);
+static void eb_str(struct eb *e, const char *s, usize n, u8 f) {
+  for (usize i = 0; i < n; i++) eb_put(e, s[i], f);
 }
 static int atoi_(const char *s) {
   int n = 0, neg = (*s == '-'); if (neg) s++;
@@ -158,7 +158,7 @@ static long arith(const char *e, int *bad) {
 }
 
 /* ---------------- $(command) & word expansion ---------------- */
-static char *capture(struct shell *sh, const char *text, size_t len) {
+static char *capture(struct shell *sh, const char *text, usize len) {
   char *t = malloc(len + 97), *path, *pid, *cid; if (!t) return 0; memcpy(t, text, len); t[len] = 0;
   path = t + len + 1; pid = path + 64; cid = pid + 16; itoa(getpid(), pid, 16); itoa(++sh->cap_id, cid, 16);
   join3(path, 64, "/tmp/.shcap-", pid, "-"); append(path, 64, cid);
@@ -169,7 +169,7 @@ static char *capture(struct shell *sh, const char *text, size_t len) {
   } close(fd); int inc = 0; sh->status = run_text(sh, t, &inc);
   fd_restore(save, 1); fd = open(path, O_RDONLY); unlink(path); free(t);
   if (fd < 0) return dupn("", 0); char *r = readfd(fd, 0);
-  close(fd); if (!r) return 0; size_t n = strlen(r); while (n && r[n - 1] == '\n') n--; r[n] = 0; return r;
+  close(fd); if (!r) return 0; usize n = strlen(r); while (n && r[n - 1] == '\n') n--; r[n] = 0; return r;
 }
 static const char *special_var(struct shell *sh, char c, char *buf) {
   if (c == '?') {
@@ -183,7 +183,7 @@ static const char *special_var(struct shell *sh, char c, char *buf) {
   } return 0;
 }
 static void dollar(struct shell *sh, const char **pp, struct eb *e, int quoted);
-static NOINL void dollar_arith(struct shell *sh, const char *s, size_t n, struct eb *e, u8 f) {
+static NOINL void dollar_arith(struct shell *sh, const char *s, usize n, struct eb *e, u8 f) {
   char *ex = dupn(s, n); if (!ex) return; struct eb sub = {0}; for (const char *q = ex; *q; q++) if (*q == '$') dollar(sh, &q, &sub, 1);
   else eb_put(&sub, *q, 1); eb_put(&sub, 0, 0); int bad;
   long v = arith(sub.s, &bad); if (bad == 2) out(sh, "sh: division by zero\n"); else if (bad)
@@ -192,7 +192,7 @@ static NOINL void dollar_arith(struct shell *sh, const char *s, size_t n, struct
 }
 static NOINL void dollar_var(struct shell *sh, const char **pp, struct eb *e, u8 f) {
   const char *p = *pp + 1; char nb[16]; if (*p == '{') {
-    const char *q = p + 1, *def = 0; char name[16]; int l = 0, usedef = 0; size_t dl = 0;
+    const char *q = p + 1, *def = 0; char name[16]; int l = 0, usedef = 0; usize dl = 0;
     while (*q && *q != '}' && *q != ':' && l < 15) name[l++] = *q++; name[l] = 0; if (*q == ':' && q[1] == '-') {
       def = q + 2; const char *r = def; while (*r && *r != '}') r++; dl = r - def; q = r; usedef = 1;
     } while (*q && *q != '}') q++; const char *v = special_var(sh, name[0], nb);
@@ -264,13 +264,13 @@ static void glob_rec(const char *prefix, const char *pat, struct vec *found) {
     if (prefix[0]) vpush(found, dups(prefix)); return;
   } struct gs *g = malloc(sizeof *g); if (!g) return; const char *e = pat; while (*e && *e != '/') {
     if (*e == '\\' && e[1]) e++; e++;
-  } int last = (*e == 0), meta = 0; size_t cl = (size_t)(e - pat); if (cl > 63) cl = 63;
-  memcpy(g->comp, pat, cl); g->comp[cl] = 0; for (size_t i = 0; i < cl; i++) {
+  } int last = (*e == 0), meta = 0; usize cl = (usize)(e - pat); if (cl > 63) cl = 63;
+  memcpy(g->comp, pat, cl); g->comp[cl] = 0; for (usize i = 0; i < cl; i++) {
     if (g->comp[i] == '\\') {
       i++; continue;
     } if (strchr("*?[", g->comp[i])) meta = 1;
   } if (!meta) {
-    size_t k = 0; for (size_t i = 0; i < cl; i++) {
+    usize k = 0; for (usize i = 0; i < cl; i++) {
       if (g->comp[i] == '\\' && g->comp[i + 1]) i++; g->lit[k++] = g->comp[i];
     } g->lit[k] = 0; join3(g->np, sizeof g->np, prefix, g->lit, last ? "" : "/"); if (last) {
       struct vnode vn; vfs_abspath(shell_current()->cwd, g->np, g->ab, sizeof g->ab);
@@ -489,8 +489,8 @@ static int b_source(int argc, char **argv) {
 static int b_time(int argc, char **argv) {
   if (argc < 2) {
     puts("usage: time command...\n"); return 1;
-  } uint64_t t0 = clock_counter(); int r = run_argv(shell_current(), argc - 1, argv + 1);
-  uint64_t dt = clock_counter() - t0; unsigned long us = (unsigned long)(dt * 1000 / clock_khz());
+  } u64 t0 = clock_counter(); int r = run_argv(shell_current(), argc - 1, argv + 1);
+  u64 dt = clock_counter() - t0; unsigned long us = (unsigned long)(dt * 1000 / clock_khz());
   printf("\x1b[90mreal %lu.%03lu ms  (%lu Mcycles)\x1b[0m\n", us / 1000, us % 1000, (unsigned long)(dt >> 20));
   return r;
 }
@@ -594,9 +594,9 @@ static int apply_redirs(struct shell *sh, struct redir *r, struct iov *io) {
     } free(t); if (io->f[r->fd]) fclose(io->f[r->fd]); io->f[r->fd] = f;
   } return 0;
 }
-static void ptr_text(char *b, size_t n, const void *p) { utoa((unsigned long)(uintptr_t)p, 16, b, n); }
-static uintptr_t ptr_value(const char *s) {
-  uintptr_t v = 0; for (; *s; s++) {
+static void ptr_text(char *b, usize n, const void *p) { utoa((unsigned long)(uptr)p, 16, b, n); }
+static uptr ptr_value(const char *s) {
+  uptr v = 0; for (; *s; s++) {
     int d = *s >= '0' && *s <= '9' ? *s - '0' : *s >= 'a' && *s <= 'f' ? *s - 'a' + 10
     : *s >= 'A' && *s <= 'F' ? *s - 'A' + 10 : 99; if (d >= 16) break; v = v * 16 + d;
   } return v;
@@ -630,7 +630,7 @@ static int spawn_argv_(struct shell *sh, int argc, char **argv, struct iov *io, 
     av[n] = 0; return spawn_sh("/os/prog/sh", av, io, pgid, argv[0]);
   } if (path_find(argv[0], path)) {
     print_err("sh", argv[0], E_NOENT); sh->status = 127; return 0;
-  } size_t l = strlen(path); if (l > 3 && !strcmp(path + l - 3, ".sh")) {
+  } usize l = strlen(path); if (l > 3 && !strcmp(path + l - 3, ".sh")) {
     av[n++] = "sh"; av[n++] = "--script"; av[n++] = shp; av[n++] = path;
     for (int i = 1; i < argc && n < 19; i++) av[n++] = argv[i];
     av[n] = 0; return spawn_sh("/os/prog/sh", av, io, pgid, argv[0]);
@@ -765,7 +765,7 @@ static int run_node(struct shell *sh, struct node *n, struct prog *pg) {
   return n->type == N_CMD ? run_simple_inline(sh, n, pg, 0, sh->curtext) : run_compound_inline(sh, n, pg);
 }
 static int run_text_body(struct shell *sh, const char *text, int *incomplete) {
-  size_t len = strlen(text), cap = 8 * len + 4096; struct prog *pg = malloc(sizeof *pg); if (!pg) return 1;
+  usize len = strlen(text), cap = 8 * len + 4096; struct prog *pg = malloc(sizeof *pg); if (!pg) return 1;
   pg->ar = (struct arena){malloc(cap), 0, cap}; pg->refs = 1; if (!pg->ar.p) {
     free(pg); return 1;
   } struct node *root; const char *err = 0; int r = parse_program(text, &pg->ar, &root, &err), st = 0;
@@ -775,7 +775,7 @@ static int run_text_body(struct shell *sh, const char *text, int *incomplete) {
     printf("\x1b[91msh: %s\x1b[0m\n", err); st = 2;
   } else if (r == 0) {
     char *save = dups(sh->curtext);
-    const char *nl = strchr(text, '\n'); size_t l = nl ? (size_t)(nl - text) : len;
+    const char *nl = strchr(text, '\n'); usize l = nl ? (usize)(nl - text) : len;
     if (l > 47) l = 47; memcpy(sh->curtext, text, l);
     sh->curtext[l] = 0; st = run_list(sh, root, pg); if (save) strlcpy(sh->curtext, save, sizeof sh->curtext); free(save);
   } prog_unref(pg); return st;
@@ -815,7 +815,7 @@ static int run_argv(struct shell *sh, int argc, char **argv) {
 }
 
 /* ---------------- line editor & entry ---------------- */
-static void tw(struct shell *sh, const char *s, size_t n) { term_write(sh->term, s, n); }
+static void tw(struct shell *sh, const char *s, usize n) { term_write(sh->term, s, n); }
 static void trep(struct shell *sh, char c, int n) {
   char b[16]; while (n > 0) {
     int k = n > 16 ? 16 : n; memset(b, c, k); tw(sh, b, k); n -= k;
@@ -852,7 +852,7 @@ static NOINL int complete(struct shell *sh, char *buf, int *len, int *curp, int 
       if (d.type == KT_FILE && !strncmp(d.name, c->prefix, wl)) strlcpy(c->cand[n++], d.name, 44);
     }
   } else {
-    size_t dl = slash ? (size_t)(slash - word) + 1 : 0;
+    usize dl = slash ? (usize)(slash - word) + 1 : 0;
     if (dl > 127) dl = 127; memcpy(c->dirpart, word, dl); c->dirpart[dl] = 0;
     strlcpy(c->prefix, word + dl, 44); vfs_abspath(sh->cwd, dl ? c->dirpart : ".", c->ab, sizeof c->ab);
     struct kdirent d; int pl = (int)strlen(c->prefix);

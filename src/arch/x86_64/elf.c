@@ -12,7 +12,7 @@ typedef struct { long tag; u64 val; } Elf64_Dyn;
 #define PT_GNU_STACK 0x6474e551
 #define IMG_MAX (4u << 20)
 
-int arch_elf_load(const char *abs, u8 **image, size_t *stack, u64 *entry){
+int arch_elf_load(const char *abs, u8 **image, usize *stack, u64 *entry){
     struct vnode vn; int r = vfs_stat(abs, &vn);
     if (r) return r;
     if (vn.type != KT_FILE) return E_NOEXEC;
@@ -21,12 +21,12 @@ int arch_elf_load(const char *abs, u8 **image, size_t *stack, u64 *entry){
     if (memcmp(eh.ident, "\x7f" "ELF", 4) || eh.ident[4] != 2 || eh.ident[5] != 1) return E_NOEXEC;
     if (eh.type != 3 /*ET_DYN*/ || eh.machine != 62 || eh.version != 1) return E_NOEXEC;
     if (eh.phentsize != sizeof(Elf64_Phdr) || eh.phnum == 0 || eh.phnum > 16) return E_NOEXEC;
-    Elf64_Phdr ph[16]; size_t phsz = eh.phnum * sizeof(Elf64_Phdr);
+    Elf64_Phdr ph[16]; usize phsz = eh.phnum * sizeof(Elf64_Phdr);
     if (vfs_pread(&vn, (u32)eh.phoff, ph, phsz) != (long)phsz) return E_NOEXEC;
     u64 lo = ~0ULL, hi = 0; int dyn = -1;
     for (int i = 0; i < eh.phnum; i++) {                            /* validate everything before touching memory */
         if (ph[i].type == PT_DYNAMIC) dyn = i;
-        if (ph[i].type == PT_GNU_STACK) { if (ph[i].memsz > IMG_MAX) return E_NOEXEC; *stack = (size_t)ph[i].memsz; }
+        if (ph[i].type == PT_GNU_STACK) { if (ph[i].memsz > IMG_MAX) return E_NOEXEC; *stack = (usize)ph[i].memsz; }
         if (ph[i].type != PT_LOAD) continue;
         if (ph[i].filesz > ph[i].memsz || ph[i].memsz > IMG_MAX || ph[i].vaddr > IMG_MAX) return E_NOEXEC;
         if (ph[i].offset > vn.size || ph[i].filesz > vn.size - ph[i].offset) return E_NOEXEC;
@@ -34,9 +34,9 @@ int arch_elf_load(const char *abs, u8 **image, size_t *stack, u64 *entry){
         if (ph[i].vaddr + ph[i].memsz > hi) hi = ph[i].vaddr + ph[i].memsz;
     }
     if (lo > hi || hi - lo > IMG_MAX || eh.entry < lo || eh.entry >= hi) return E_NOEXEC;
-    lo &= ~4095ULL; size_t span = (size_t)(hi - lo);
+    lo &= ~4095ULL; usize span = (usize)(hi - lo);
     u8 *raw = kmalloc(span + 4096); if (!raw) return E_NOMEM;
-    u8 *base = (u8 *)(((uintptr_t)raw + 4095) & ~4095UL) - lo;      /* so that base + vaddr stays inside raw */
+    u8 *base = (u8 *)(((uptr)raw + 4095) & ~4095UL) - lo;      /* so that base + vaddr stays inside raw */
     memset(raw, 0, span + 4096);
     for (int i = 0; i < eh.phnum; i++) {
         if (ph[i].type != PT_LOAD || !ph[i].filesz) continue;
@@ -52,9 +52,9 @@ int arch_elf_load(const char *abs, u8 **image, size_t *stack, u64 *entry){
             Elf64_Rela *rl = (Elf64_Rela *)(base + rela + o); u32 t = (u32)rl->info;
             if (t == 0) continue;
             if (t != 8 /*RELATIVE*/ || rl->off + 8 > hi) { kfree(raw); return E_NOEXEC; }
-            *(u64 *)(base + rl->off) = (u64)(uintptr_t)base + (u64)rl->add;
+            *(u64 *)(base + rl->off) = (u64)(uptr)base + (u64)rl->add;
         }
     }
-    *image = raw; *entry = (u64)(uintptr_t)base + eh.entry;
+    *image = raw; *entry = (u64)(uptr)base + eh.entry;
     return 0;
 }

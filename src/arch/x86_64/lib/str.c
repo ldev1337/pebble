@@ -1,9 +1,9 @@
 #include <stddef.h>
 
-void *memcpy(void *restrict dest, const void *restrict src, size_t n);
+void *memcpy(void *restrict dest, const void *restrict src, usize n);
 
-size_t strlen(const char *s) {
-    size_t len = (size_t)-1;
+usize strlen(const char *s) {
+    usize len = (usize)-1;
     __asm__ volatile(
         "cld; repne scasb"
         : "+D"(s), "+c"(len)
@@ -21,7 +21,7 @@ int strcmp(const char *a, const char *b) {
     return (unsigned char)*a - (unsigned char)*b;
 }
 
-int strncmp(const char *a, const char *b, size_t n) {
+int strncmp(const char *a, const char *b, usize n) {
     for (; n; n--, a++, b++) {
         if (*a != *b) return (unsigned char)*a - (unsigned char)*b;
         if (!*a) break;
@@ -31,7 +31,7 @@ int strncmp(const char *a, const char *b, size_t n) {
 
 char *strchr(const char *s, int c) {
     unsigned char target = (unsigned char)c;
-    size_t len = strlen(s) + 1;
+    usize len = strlen(s) + 1;
     __asm__ volatile(
         "cld; repne scasb"
         : "+D"(s), "+c"(len)
@@ -41,10 +41,10 @@ char *strchr(const char *s, int c) {
     return ((unsigned char)s[-1] == target) ? (char *)(s - 1) : NULL;
 }
 
-size_t strlcpy(char *restrict d, const char *restrict s, size_t n) {
-    size_t len = strlen(s);
+usize strlcpy(char *restrict d, const char *restrict s, usize n) {
+    usize len = strlen(s);
     if (n) {
-        size_t count = len >= n ? n - 1 : len;
+        usize count = len >= n ? n - 1 : len;
         memcpy(d, s, count);
         d[count] = 0;
     }

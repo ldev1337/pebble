@@ -5,9 +5,9 @@ static struct mount mounts[] = { { "/", &slab_ops }, { "/tmp", &ram_ops }, { "/p
 
 int vfs_init(void){ return slabfs_mount(); }
 static struct mount *find_mount(const char *p, const char **rel){
-    struct mount *best = 0; size_t bl = 0;
+    struct mount *best = 0; usize bl = 0;
     for (unsigned i = 0; i < sizeof mounts / sizeof *mounts; i++) {
-        size_t l = strlen(mounts[i].path);
+        usize l = strlen(mounts[i].path);
         int ok = l == 1 || (!strncmp(p, mounts[i].path, l) && (p[l] == 0 || p[l] == '/'));
         if (ok && (!best || l > bl)) { best = &mounts[i]; bl = l; }
     }
@@ -15,15 +15,15 @@ static struct mount *find_mount(const char *p, const char **rel){
     *rel = bl == 1 ? p : (p[bl] ? p + bl : "/");
     return best;
 }
-int vfs_abspath(const char *cwd, const char *p, char *out, size_t n){
+int vfs_abspath(const char *cwd, const char *p, char *out, usize n){
     char tmp[256];
     if (*p == '/') strlcpy(tmp, p, sizeof tmp); else ksnprintf(tmp, sizeof tmp, "%s/%s", cwd, p);
-    size_t o = 0; const char *s = tmp;
+    usize o = 0; const char *s = tmp;
     while (*s) {
         while (*s == '/') s++;
         if (!*s) break;
         const char *e = s; while (*e && *e != '/') e++;
-        size_t l = (size_t)(e - s);
+        usize l = (usize)(e - s);
         if (l == 1 && s[0] == '.') { }
         else if (l == 2 && s[0] == '.' && s[1] == '.') { while (o > 0 && out[o-1] != '/') o--; if (o) o--; }
         else { if (o + 1 + l + 1 > n) return E_INVAL; out[o++] = '/'; memcpy(out + o, s, l); o += l; }
@@ -36,7 +36,7 @@ int vfs_stat(const char *abs, struct vnode *vn){
     const char *rel; struct mount *m = find_mount(abs, &rel);
     return m ? m->ops->lookup(m, rel, vn) : E_NOENT;
 }
-long vfs_pread(const struct vnode *vn, u32 off, void *buf, size_t n){
+long vfs_pread(const struct vnode *vn, u32 off, void *buf, usize n){
     return vn->mnt->ops->read(vn, off, buf, n);
 }
 static void parent_of(const char *abs, char *out){
@@ -54,7 +54,7 @@ int vfs_open(const char *abs, int flags, struct fobj **out){
         if (wr) return E_ROFS;
         if (r) return r;
         if (vn.type == KT_DIR) { f = fo_new(F_FILE); if (!f) return E_NFILE; f->vn = vn; *out = f; return 0; }
-        size_t n; char *buf = m->ops->snapshot(rel, &n); if (!buf) return E_NOMEM;
+        usize n; char *buf = m->ops->snapshot(rel, &n); if (!buf) return E_NOMEM;
         f = fo_new(F_MEM); if (!f) { kfree(buf); return E_NFILE; }
         f->buf = (u8 *)buf; f->size = (u32)n; f->cap = (u32)n; *out = f; return 0;
     }

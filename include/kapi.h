@@ -3,7 +3,7 @@
  * masked (a tiny critical section); program code itself is preemptible.                  */
 #ifndef KAPI_H
 #define KAPI_H
-#include <stdint.h>
+#include "types.h"
 #include <stddef.h>
 
 #define KAPI_VERSION 3
@@ -45,18 +45,18 @@
 #define KEY_INS 0x109
 #define KEY_F1 0x110              /* F1..F10 = 0x110..0x119 */
 
-struct kdirent { char name[40]; uint32_t size; uint8_t type; };
-struct kstat   { uint32_t size; uint8_t type; };
+struct kdirent { char name[40]; u32 size; u8 type; };
+struct kstat   { u32 size; u8 type; };
 
 struct kapi {
-    uint32_t version;
+    u32 version;
     /* stdio (fd 1) */
     void   (*putc)(int c);
     void   (*puts)(const char *s);
     int    (*printf)(const char *fmt, ...);
     /* file descriptors */
-    long   (*read)(int fd, void *buf, size_t n);
-    long   (*write)(int fd, const void *buf, size_t n);
+    long   (*read)(int fd, void *buf, usize n);
+    long   (*write)(int fd, const void *buf, usize n);
     int    (*open)(const char *path, int flags);          /* relative to cwd; <0 = -errno */
     int    (*close)(int fd);
     int    (*dup2)(int oldfd, int newfd);
@@ -66,20 +66,20 @@ struct kapi {
     int    (*stat)(const char *path, struct kstat *st);
     int    (*mkdir)(const char *path);
     int    (*unlink)(const char *path);
-    int    (*abspath)(const char *p, char *out, size_t n);
+    int    (*abspath)(const char *p, char *out, usize n);
     const char *(*getenv)(const char *name);
     /* memory */
-    void  *(*malloc)(size_t n);
+    void  *(*malloc)(usize n);
     void   (*free)(void *p);
-    void  *(*realloc)(void *p, size_t n);
+    void  *(*realloc)(void *p, usize n);
     /* terminal */
     int    (*getkey)(void);                               /* blocking raw key */
     int    (*pollkey)(void);                              /* -1 if none */
     void   (*tty_size)(int *w, int *h);
     /* time */
-    uint64_t (*ms)(void);                                 /* since boot */
-    uint64_t (*clock_ticks)(void);
-    uint64_t (*clock_khz)(void);
+    u64 (*ms)(void);                                 /* since boot */
+    u64 (*clock_ticks)(void);
+    u64 (*clock_khz)(void);
     void   (*sleep_ms)(unsigned ms);
     void   (*yield)(void);
     /* processes */

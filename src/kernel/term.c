@@ -103,9 +103,9 @@ static void putc_t(struct term *t, u8 c){
         if (++t->col >= COLS) newline(t);
     }
 }
-void term_write(int ti, const char *b, size_t n){
+void term_write(int ti, const char *b, usize n){
     struct term *t = &T[ti];
-    for (size_t i = 0; i < n; i++) putc_t(t, (u8)b[i]);
+    for (usize i = 0; i < n; i++) putc_t(t, (u8)b[i]);
     if (ti == focus) { console_write(b, n); hwcursor(); }
 }
 void term_size(int ti, int *w, int *h){ *w = COLS; *h = T[ti].rows; }
@@ -120,10 +120,10 @@ static void draw_hdr(int i){
     char b[96]; struct term *t = &T[i];
     int n = ksnprintf(b, sizeof b, " VT%d sh        ", i + 1);
     if (i == 0 || nvis == 1) {
-        size_t u, f, bl; heap_stats(&u, &f, &bl);
+        usize u, f, bl; heap_stats(&u, &f, &bl);
         u64 up = uptime_ms() / 1000;
         int load = sched_load();
-        int live = 0; for (size_t k = 0; k < proc_cap; k++) if (procs[k] && procs[k]->state == P_RUN) live++;
+        int live = 0; for (usize k = 0; k < proc_cap; k++) if (procs[k] && procs[k]->state == P_RUN) live++;
         ksnprintf(b + n, sizeof b - n, " cpu %3d%%  mem %luK/%luM  up %02lu:%02lu:%02lu  procs %d ",
                   load, (unsigned long)(u >> 10), (unsigned long)((u + f) >> 20),
                   (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60), (unsigned long)(up % 60), live);
@@ -170,11 +170,11 @@ int term_pop(int ti, int block){
     while (t->qh == t->qt) { if (!block) return -1; block_on(t); }
     int k = t->q[t->qh]; t->qh = (t->qh + 1) & 63; return k;
 }
-long term_cooked_read(int ti, char *buf, size_t n){
+long term_cooked_read(int ti, char *buf, usize n){
     struct term *t = &T[ti];
     for (;;) {
         if (t->lready) {
-            size_t c = t->llen - t->lpos; if (c > n) c = n;
+            usize c = t->llen - t->lpos; if (c > n) c = n;
             memcpy(buf, t->line + t->lpos, c); t->lpos += c;
             if (t->lpos >= t->llen) t->llen = t->lpos = t->lready = 0;
             return (long)c;

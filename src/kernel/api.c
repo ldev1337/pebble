@@ -16,8 +16,8 @@ static int  w_printf(const char *f, ...){
     char b[512]; va_list ap; va_start(ap, f); int n = kvsnprintf(b, sizeof b, f, ap); va_end(ap);
     ENTER; kputs(b); LEAVE; return n;
 }
-SYS(long, w_read, (int fd, void *b, size_t n), io_read(fd, b, n))
-SYS(long, w_write, (int fd, const void *b, size_t n), io_write(fd, b, n))
+SYS(long, w_read, (int fd, void *b, usize n), io_read(fd, b, n))
+SYS(long, w_write, (int fd, const void *b, usize n), io_write(fd, b, n))
 SYS(int, w_close, (int fd), io_close(fd))
 SYS(int, w_dup2, (int o, int n), io_dup2(o, n))
 SYS(int, w_pipe, (int fds[2]), io_pipe(fds))
@@ -29,17 +29,17 @@ static int  w_stat(const char *p, struct kstat *st){
 }
 static int  w_mkdir(const char *p){ return on_path(p, vfs_mkdir); }
 static int  w_unlink(const char *p){ return on_path(p, vfs_unlink); }
-SYS(int, w_abspath, (const char *p, char *o, size_t n), vfs_abspath(cur->proc->cwd, p, o, n))
+SYS(int, w_abspath, (const char *p, char *o, usize n), vfs_abspath(cur->proc->cwd, p, o, n))
 static const char *w_getenv(const char *n){ if(!strcmp(n,"PWD"))return cur->proc->cwd; if(!strcmp(n,"USER"))return "root"; if(!strcmp(n,"HOME"))return "/home"; return 0; }
-SYS(void *, w_malloc, (size_t n), kmalloc(n))
+SYS(void *, w_malloc, (usize n), kmalloc(n))
 VSYS(w_free, (void *p), kfree(p))
-SYS(void *, w_realloc, (void *p, size_t n), krealloc(p, n))
+SYS(void *, w_realloc, (void *p, usize n), krealloc(p, n))
 SYS(int, w_getkey, (void), term_pop(cur->proc->term, 1))
 SYS(int, w_pollkey, (void), term_pop(cur->proc->term, 0))
 VSYS(w_tty_size, (int *w, int *h), term_size(cur->proc->term, w, h))
-static uint64_t w_ms(void){ return uptime_ms(); }
-static uint64_t w_clock_ticks(void){ return clock_counter(); }
-static uint64_t w_clock_khz(void){ return clock_khz; }
+static u64 w_ms(void){ return uptime_ms(); }
+static u64 w_clock_ticks(void){ return clock_counter(); }
+static u64 w_clock_khz(void){ return clock_khz; }
 VSYS(w_sleep, (unsigned ms), sleep_ms(ms))
 VSYS(w_yield, (void), schedule())
 static int  w_getpid(void){ return cur->proc->pid; }
@@ -84,7 +84,7 @@ const struct kapi kapi_table = {
 /* first thing a program's main thread runs (user=1 => IF=1) */
 void api_proc_main(void *arg){
     struct proc *p = arg;
-    int (*entry)(int, char **, const struct kapi *) = (void *)(uintptr_t)p->entry;
+    int (*entry)(int, char **, const struct kapi *) = (void *)(uptr)p->entry;
     int rc = entry(p->argc, p->argv, &kapi_table);
     w_exit(rc);
 }

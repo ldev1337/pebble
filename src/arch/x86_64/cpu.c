@@ -25,7 +25,7 @@ static const char *const exc_names[32] = {
     "hypervisor","VMM comm","security","r" };
 
 void arch_init(void){
-    struct dtr g = { sizeof gdt - 1, (u64)(uintptr_t)gdt };
+    struct dtr g = { sizeof gdt - 1, (u64)(uptr)gdt };
     __asm__ volatile("lgdt %0"::"m"(g));
     __asm__ volatile(
         "pushq $0x08\n\tleaq 1f(%%rip), %%rax\n\tpushq %%rax\n\tlretq\n1:\n\t"
@@ -35,7 +35,7 @@ void arch_init(void){
         u64 a = isr_table[i];
         idt[i] = (struct idt_ent){ (u16)a, 0x08, 0, 0x8E, (u16)(a >> 16), (u32)(a >> 32), 0 };
     }
-    struct dtr d = { sizeof idt - 1, (u64)(uintptr_t)idt };
+    struct dtr d = { sizeof idt - 1, (u64)(uptr)idt };
     __asm__ volatile("lidt %0"::"m"(d));
     /* PIC: IRQ0-7 -> 0x20.., IRQ8-15 -> 0x28..; unmask timer(0), keyboard(1), cascade(2), COM1(4) */
     outb(0x20, 0x11); outb(0xA0, 0x11); outb(0x21, 0x20); outb(0xA1, 0x28);

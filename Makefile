@@ -13,7 +13,7 @@ KVMFLAGS := $(if $(filter 1,$(KVM)),-enable-kvm -cpu host)
 B       := build
 CFLAGS  := -std=c99 -Os -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
            -fno-stack-protector -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables \
-           -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude
+           -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude -include include/types.h
 KCFLAGS := $(CFLAGS) -Isrc/kernel
 PCFLAGS := $(CFLAGS) -fPIE -fno-plt -fvisibility=hidden -Wno-unused-function
 LDWARN  := $(shell $(LD) --help 2>/dev/null | grep -q no-warn-rwx-segments && echo --no-warn-rwx-segments)
@@ -37,7 +37,7 @@ $(B)/k/kernel/heap.o $(B)/k/kernel/io.o: KCFLAGS += -O3
 $(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h src/arch/$(ARCH)/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM)
 	$(CC) $(KCFLAGS) -include src/kernel/kernel.h -c $< -o $@
 $(B)/k/%.o: src/%.S | $(B)/k $(B)/k/arch/$(ARCH)
-	$(CC) $(KCFLAGS) -c $< -o $@
+	$(CC) $(filter-out -include include/types.h,$(KCFLAGS)) -c $< -o $@
 $(B)/kernel.elf: $(KOBJ) linker/kernel.ld
 	$(LD) -m elf_$(ARCH) -nostdlib -static -z noexecstack $(LDWARN) -T linker/kernel.ld -o $@ $(KOBJ)
 $(B)/kernel.bin: $(B)/kernel.elf

@@ -28,7 +28,7 @@ int slabfs_mount(void){
     if (block_read(SLAB_SB_LBA, 1, sbsec)) return E_IO;
     memcpy(&sb, sbsec, sizeof sb);
     if (sb.magic != SLAB_MAGIC) return E_INVAL;
-    size_t bytes = (size_t)sb.table_slots * SLAB_ENT_SIZE;
+    usize bytes = (usize)sb.table_slots * SLAB_ENT_SIZE;
     tab = kmalloc(bytes); cd = kmalloc(CB * 4096); if (!tab || !cd) return E_NOMEM;
     if (block_read(sb.table_lba, (u32)(bytes / 512), tab)) return E_IO;
     mask = sb.table_slots - 1; head();
@@ -51,16 +51,16 @@ static int s_lookup(struct mount *m, const char *rel, struct vnode *o){
     *o = (struct vnode){ m, e->size, e->lba, (int)(e - tab), e->type == SLAB_T_DIR ? KT_DIR : KT_FILE };
     return 0;
 }
-static long s_read(const struct vnode *v, u32 off, void *buf, size_t n){
+static long s_read(const struct vnode *v, u32 off, void *buf, usize n){
     static u8 bounce[512];
     if (off >= v->size) return 0;
     if (n > v->size - off) n = v->size - off;
-    u8 *d = buf; size_t done = 0;
+    u8 *d = buf; usize done = 0;
     if (n < 16384) {                                         /* small read: through the block cache */
         while (n) {
             u32 bo = off & 4095, base = off & ~4095u, vl = v->size - base; if (vl > 4096) vl = 4096;
             u8 *c = cget(v->lba + base / 512, vl); if (!c) return done ? (long)done : E_IO;
-            size_t k = 4096 - bo; if (k > n) k = n;
+            usize k = 4096 - bo; if (k > n) k = n;
             memcpy(d, c + bo, k); d += k; off += (u32)k; n -= k; done += k;
         }
         return (long)done;
@@ -68,11 +68,11 @@ static long s_read(const struct vnode *v, u32 off, void *buf, size_t n){
     u32 lba = v->lba + off / 512, so = off % 512;            /* bulk read: straight into the caller's buffer */
     if (so) {
         if (block_read(lba, 1, bounce)) return E_IO;
-        size_t c = 512 - so; if (c > n) c = n;
+        usize c = 512 - so; if (c > n) c = n;
         memcpy(d, bounce + so, c); d += c; done += c; n -= c; lba++;
     }
     while (n >= 512) {
-        size_t s = n / 512; if (s > 128) s = 128;
+        usize s = n / 512; if (s > 128) s = 128;
         if (block_read(lba, (u32)s, d)) return E_IO;
         d += s * 512; done += s * 512; n -= s * 512; lba += (u32)s;
     }
@@ -80,7 +80,7 @@ static long s_read(const struct vnode *v, u32 off, void *buf, size_t n){
     return (long)done;
 }
 static int is_child(const char *p, const char *dir){
-    size_t dl = strlen(dir);
+    usize dl = strlen(dir);
     if (dl == 1) return p[0] == '/' && p[1] && !strchr(p + 1, '/');
     return !strncmp(p, dir, dl) && p[dl] == '/' && p[dl + 1] && !strchr(p + dl + 1, '/');
 }
