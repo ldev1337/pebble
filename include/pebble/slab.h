@@ -15,7 +15,7 @@
  */
 #ifndef SLAB_H
 #define SLAB_H
-#include "types.h"
+#include "../types.h"
 
 #define SLAB_MAGIC        0x42414C53u      /* "SLAB" */
 #define SLAB_SB_LBA       32

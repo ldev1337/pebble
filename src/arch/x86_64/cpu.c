@@ -12,10 +12,10 @@ static void tsc_calibrate(void);
 
 u64 irq_save(void){ u64 f; __asm__ volatile("pushfq; popq %0; cli":"=r"(f)::"memory"); return f; }
 void irq_restore(u64 f){ if (f & 0x200) __asm__ volatile("sti":::"memory"); }
-void interrupts_enable(void){ __asm__ volatile("sti":::"memory"); }
-void interrupts_disable(void){ __asm__ volatile("cli":::"memory"); }
-void irq_window(void){ __asm__ volatile("sti; nop; cli":::"memory"); }
-u64 clock_counter(void){ u32 lo, hi; __asm__ volatile("rdtsc":"=a"(lo),"=d"(hi)); return ((u64)hi << 32) | lo; }
+inline void interrupts_enable(void){ __asm__ volatile("sti":::"memory"); }
+inline void interrupts_disable(void){ __asm__ volatile("cli":::"memory"); }
+inline void irq_window(void){ __asm__ volatile("sti; nop; cli":::"memory"); }
+inline u64 clock_counter(void){ u32 lo, hi; __asm__ volatile("rdtsc":"=a"(lo),"=d"(hi)); return ((u64)hi << 32) | lo; }
 
 static const char *const exc_names[32] = {
     "divide error","debug","NMI","breakpoint","overflow","bound range","invalid opcode",

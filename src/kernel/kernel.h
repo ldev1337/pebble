@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdarg.h>
-#include <kapi.h>
+#include <pebble/kapi.h>
 
 /* heap capacity for stacks, process images, and buffers */
 #define HEAP_SIZE   (60UL << 20)

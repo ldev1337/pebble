@@ -3,7 +3,7 @@
  * masked (a tiny critical section); program code itself is preemptible.                  */
 #ifndef KAPI_H
 #define KAPI_H
-#include "types.h"
+#include "../types.h"
 #include <stddef.h>
 
 #define KAPI_VERSION 3

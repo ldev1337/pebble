@@ -1,5 +1,5 @@
 #include "kernel.h"
-#include <slab.h>
+#include <pebble/slab.h>
 /* SlabFS: hash-named, one extent per file, log-structured. data -> name entry is the only commit order;
  * log head + live count are derived from the table (head()), CRC32 per file, in-place-safe compaction.
  * One 64 KiB buffer serves as block cache AND as scratch for compact/check. */

@@ -8,7 +8,7 @@ static struct proc kernel_proc;
 u64 clock_khz = 2000000, boot_ticks, ctx_switches, sys_calls;
 static u32 next_tid = 1, next_pid = 1;
 static int need_reap;
-static struct task *rq_h, *rq_t, *sleep_h;
+static struct task *rq_h, **rq_t = &rq_h, *sleep_h;
 static u64 slice_start, clock_khz_mul;
 #define CANARY 0xC0FFEE5AFEC0DEULL
 static int do_kill(struct proc *p, int code);
@@ -37,17 +37,24 @@ static int proc_referenced(struct proc *p){
 #define PROC_REUSE(p) ((p)->state == P_FREE && !proc_referenced(p))
 static struct task *task_slot(void){ SLOT(tasks, task_cap, 16, TASK_REUSE) }
 static struct proc *proc_slot(void){ SLOT(procs, proc_cap, 8, PROC_REUSE) }
-static inline void rq_push(struct task *t){
-    if (!t || !t->tid || t->queued) return;
-    t->queued = 1; t->rq_next = 0;
-    if (rq_t) rq_t->rq_next = t; else rq_h = t;
-    rq_t = t;
+/* Fast internal push for wake() and schedule() where t is known valid & unqueued */
+static inline void rq_push_fast(struct task *t) {
+    t->queued = 1;
+    t->rq_next = 0;
+    *rq_t = t;
+    rq_t = &t->rq_next;
 }
-static void rq_remove(struct task *t){
+/* Safe public push */
+static inline void rq_push(struct task *t) {
+    if (__builtin_expect(!t || !t->tid || t->queued, 0)) return;
+    rq_push_fast(t);
+}
+static void rq_remove(struct task *t) {
     if (!t->queued) return;
-    struct task **pp = &rq_h, *p = 0;
-    while (*pp && *pp != t) { p = *pp; pp = &(*pp)->rq_next; }
-    if (*pp) { *pp = t->rq_next; if (rq_t == t) rq_t = p; }
+    struct task **pp = &rq_h;
+    while (*pp && *pp != t) pp = &(*pp)->rq_next;
+    if (*pp) {if (rq_t == &t->rq_next) rq_t = pp;
+              *pp = t->rq_next; }
     t->queued = 0; t->rq_next = 0;
 }
 static void sleep_del(struct task *t){
@@ -96,32 +103,31 @@ static void reap(void){
 void schedule(void){
     u64 now = clock_counter(); struct task *old = cur;
     old->cycles += now - slice_start; slice_start = now;
-    while (sleep_h && now >= sleep_h->wake_ticks) {
-        struct task *t = sleep_h; sleep_h = t->rq_next; t->rq_next = 0; t->state = T_RUN; rq_push(t);
-    }
+    while (sleep_h && now >= sleep_h->wake_ticks) {struct task *t = sleep_h; sleep_h = t->rq_next; t->rq_next = 0; t->state = T_RUN; rq_push(t);}
     if (old->stack && *(u64 *)old->stack != CANARY && old->state != T_ZOMBIE) {
         klog("stack overflow in %s (tid %d): killing\n", old->name, old->tid);
         if (old->proc->pid > 0) do_kill(old->proc, 139);
     }
     struct task *nx = 0;
     while (rq_h) {
-        struct task *t = rq_h; rq_h = t->rq_next; if (!rq_h) rq_t = 0;
+        struct task *t = rq_h;
+        if (!(rq_h = t->rq_next)) rq_t = &rq_h;
         t->queued = 0; t->rq_next = 0;
-        if (t->state == T_RUN) { nx = t; break; }
+        if (__builtin_expect(t->state == T_RUN, 1)) { nx = t; break; }
     }
     if (!nx) nx = (old != &idle && old->state == T_RUN) ? old : &idle;
     if (nx == old) return;
-    if (old != &idle && old->state == T_RUN) rq_push(old);
+    if (old != &idle && old->state == T_RUN) rq_push_fast(old);
     cur = nx; ctx_switches++;
     arch_context_switch(&old->saved_sp, nx->saved_sp);
     reap();
 }
 
 void block_on(const void *chan){cur->chan = chan; cur->state = T_BLOCK;struct task **b = &wq[WIDX(chan)];cur->rq_next = *b; *b = cur;schedule();}
-void wake(const void *chan){
+void wake(const void *chan) {
     struct task **pp = &wq[WIDX(chan)], *t;
-    while ((t = *pp)) {if (t->chan == chan) { *pp = t->rq_next; t->rq_next = 0; t->state = T_RUN; rq_push(t); }
-                       else pp = &t->rq_next;}
+    while ((t = *pp)) { if (t->chan == chan) { *pp = t->rq_next; t->state = T_RUN; rq_push_fast(t); } 
+                        else pp = &t->rq_next;}
 }
 void sleep_ms(u64 ms){
     if (!ms) { schedule(); return; }
@@ -252,4 +258,4 @@ int thread_join(int tid){
   int rc = t->exit_code; task_clear(t); return rc;
 }
 void sem_wait(volatile int *s){ while (*s <= 0) block_on((const void *)s); (*s)--; }
-void sem_post(volatile int *s){ (*s)++; wake((const void *)s); }
+void sem_post(volatile int *s) {(*s)++; if (wq[WIDX(s)]) wake((const void *)s); }

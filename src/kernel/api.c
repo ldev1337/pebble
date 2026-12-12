@@ -1,8 +1,8 @@
 #include "kernel.h"
 /* kapi table: every entry runs the kernel with interrupts masked (so kernel code never re-enters),
  * then restores the caller's IF. Blocking calls simply switch tasks inside the critical section. */
-#define ENTER u64 _f = irq_save(); sys_calls++
-#define LEAVE irq_restore(_f)
+#define ENTER interrupts_disable(); sys_calls++
+#define LEAVE interrupts_enable()
 
 static int abs_(const char *p, char *out){ return vfs_abspath(cur->proc->cwd, p, out, 128); }
 #define SYS(T, n, args, ...) static T n args { ENTER; T r = __VA_ARGS__; LEAVE; return r; }

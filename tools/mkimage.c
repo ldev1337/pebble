@@ -6,7 +6,7 @@
 #include <string.h>
 #include <dirent.h>
 #include <sys/stat.h>
-#include "../include/slab.h"
+#include "../include/pebble/slab.h"
 
 struct item { char path[SLAB_PATH_MAX]; int dir; unsigned char *data; uint32_t size; };
 static struct item *items; static int nitems, cap;

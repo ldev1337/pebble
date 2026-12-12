@@ -12,7 +12,7 @@ KVMFLAGS := $(if $(filter 1,$(KVM)),-enable-kvm -cpu host)
 
 B       := build
 CFLAGS  := -std=c99 -Os -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
-           -fno-stack-protector -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables \
+           -fno-stack-protector -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables -freorder-blocks-and-partition\
            -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude -include include/types.h
 KCFLAGS := $(CFLAGS) -g -Isrc/kernel
 PCFLAGS := $(CFLAGS) -fPIE -fno-plt -fvisibility=hidden -Wno-unused-function
@@ -33,7 +33,7 @@ stk     = $(if $(STK_$(1)),-z stack-size=$(STK_$(1)))
 
 all: $(B)/pebble.img
 
-$(B)/k/kernel/heap.o $(B)/k/kernel/io.o: KCFLAGS += -O3
+$(B)/k/kernel/heap.o $(B)/k/kernel/io.o : KCFLAGS += -O3
 $(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h src/arch/$(ARCH)/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM)
 	$(CC) $(KCFLAGS) -include src/kernel/kernel.h -c $< -o $@
 $(B)/k/%.o: src/%.S | $(B)/k $(B)/k/arch/$(ARCH)
@@ -56,16 +56,16 @@ $(B)/boot/stage2.bin: src/boot/$(ARCH)/bios/stage2.S | $(B)/boot
 	$(OBJCOPY) -O binary -j .text $(B)/boot/stage2.elf $@
 	@test `wc -c < $@` -le 8192 || { echo "stage2 larger than 16 sectors"; exit 1; }
 
-$(B)/prog/%.o: src/prog/%.c src/prog/ulib.h include/kapi.h | $(B)/prog
+$(B)/prog/%.o: src/prog/%.c src/prog/ulib.h include/pebble/kapi.h | $(B)/prog
 	$(CC) $(PCFLAGS) -c $< -o $@
-$(B)/lib/%.o: src/arch/$(ARCH)/lib/%.c src/prog/ulib.h include/kapi.h | $(B)/lib
+$(B)/lib/%.o: src/arch/$(ARCH)/lib/%.c src/prog/ulib.h include/pebble/kapi.h | $(B)/lib
 	$(CC) $(PCFLAGS) -include src/prog/ulib.h -c $< -o $@
 $(B)/prog/sh: $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
 	$(LD) -m elf_$(ARCH) -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) $(call stk,sh) -T linker/prog.ld -o $@ $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ)
 $(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
 	$(LD) -m elf_$(ARCH) -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) $(call stk,$*) -T linker/prog.ld -o $@ $< $(B)/prog/start.o $(PLIBOBJ)
 
-$(B)/mkimage: tools/mkimage.c include/slab.h | $(B)
+$(B)/mkimage: tools/mkimage.c include/pebble/slab.h | $(B)
 	$(HOSTCC) -O2 -Wall -o $@ $<
 
 $(B)/root: $(PBIN) $(shell find rootfs -type f)
