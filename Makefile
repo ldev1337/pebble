@@ -33,7 +33,7 @@ stk     = $(if $(STK_$(1)),-z stack-size=$(STK_$(1)))
 
 all: $(B)/pebble.img
 
-$(B)/k/kernel/heap.o $(B)/k/kernel/io.o : KCFLAGS += -O3
+$(B)/k/kernel/heap.o : KCFLAGS += -O3
 $(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h src/arch/$(ARCH)/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM)
 	$(CC) $(KCFLAGS) -include src/kernel/kernel.h -c $< -o $@
 $(B)/k/%.o: src/%.S | $(B)/k $(B)/k/arch/$(ARCH)
