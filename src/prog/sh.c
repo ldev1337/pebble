@@ -327,7 +327,23 @@ static int call_builtin(const struct builtin *b, int argc, char **argv);
 static int run_argv(struct shell *sh, int argc, char **argv);
 static int run_script(struct shell *sh, const char *abs, int argc, char **argv);
 static void job_free(struct job *j);
-
+static void reap_jobs(struct shell *sh) {
+  for (int i = 0; i < 8; i++) {
+    struct job *j = &sh->jobs[i];
+    if (!j->id) continue;
+    int alive = 0;
+    for (int k = 0; k < j->npids; k++) {
+      if (!j->pids[k]) continue;
+      int st = 0, r = waitpid(j->pids[k], &st, 1);
+      if (r == j->pids[k] || r < 0) j->pids[k] = 0;
+      else alive = 1;
+    }
+    if (!alive) {
+      printf("\x1b[90m[%d]  Done    %s\x1b[0m\n", j->id, j->text);
+      job_free(j);
+    }
+  }
+}
 static void print_err(const char *who, const char *what, int e) { printf("\x1b[91m%s: %s: %s\x1b[0m\n", who, what, strerror(e)); }
 static int apath(const char *p, char *o) { return vfs_abspath(shell_current()->cwd, p, o, 128); }
 static int path_find(const char *name, char *out) {
@@ -425,7 +441,8 @@ static int b_history(int c, char **v) {
   return 0;
 }
 static int b_jobs(int c, char **v) {
-  (void)c; (void)v; struct shell *sh = shell_current(); for (int i = 0; i < 8; i++)
+  (void)c; (void)v; struct shell *sh = shell_current(); reap_jobs(sh);
+  for (int i = 0; i < 8; i++)
   if (sh->jobs[i].id) printf("[%d]  Running  pgid %d  %s\n", sh->jobs[i].id, sh->jobs[i].pgid, sh->jobs[i].text);
   return 0;
 }
@@ -435,7 +452,7 @@ static int b_wait(int argc, char **argv) {
     struct job *j = &sh->jobs[i]; if (!j->id) continue; if (target) {
       int ok = 0; for (int k = 0; k < j->npids; k++) if (j->pids[k] == target) ok = 1; if (!ok) continue;
     } for (int k = 0; k < j->npids; k++) if (j->pids[k]) {
-      wait_status(j->pids[k], &st, 0); j->pids[k] = 0;
+      waitpid(j->pids[k], &st, 0); j->pids[k] = 0;
     } job_free(j);
   } return st;
 }
@@ -645,7 +662,7 @@ static int spawn_node(struct node *n, struct iov *io, int pgid) {
 }
 static int wait_fg(int *pids, int n, int pgid) {
   int st = 0; term_set_fg(0, pgid); for (int i = 0; i < n; i++)
-  if (pids[i]) wait_status(pids[i], &st, 0); term_set_fg(0, 0); if (st == 130) puts("^C\n"); return st;
+  if (pids[i]) waitpid(pids[i], &st, 0); term_set_fg(0, 0); if (st == 130) puts("^C\n"); return st;
 }
 static NOINL void job_add(struct shell *sh, int *pids, int n, int pgid, const char *text, struct prog *pg) {
   for (int i = 0; i < 8; i++) if (!sh->jobs[i].id) {
@@ -923,7 +940,7 @@ int main(int argc, char **argv) {
   if (!vfs_stat("/etc/profile", &vn)) run_script(sh, "/etc/profile", 1, (char *[]){"profile", 0});
   if (!vfs_stat("/etc/motd", &vn) && term == 0) b_cat(2, (char *[]){"cat", "/etc/motd", 0});
   char *line = malloc(200); if (!line) return 1; for (;;) {
-    show_prompt(sh); int n = readline(sh, line, 200); if (n < 0) {
+    reap_jobs(sh); show_prompt(sh); int n = readline(sh, line, 200); if (n < 0) {
       sh->status = 130; continue;
     } if (!n) continue; hist_add(sh, line); int inc = 0; sh->status = run_text(sh, line, &inc);
     if (!inc) continue; char *acc = malloc(2048); if (!acc) {

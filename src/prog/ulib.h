@@ -62,6 +62,7 @@ static inline u64 clock_khz(void){ return k->clock_khz(); }
 static inline void yield(void){ k->yield(); }
 static inline int spawn(const char *p, char **av, int f0, int f1, int f2){ return k->spawn(p, av, f0, f1, f2); }
 static inline int wait(int pid, int *st){ return k->wait(pid, st); }
+static inline int waitpid(int pid, int *st, int flags){ return k->waitpid(pid, st, flags); }
 static inline int kill(int pid){ return k->kill(pid); }
 static inline int vfs_abspath(const char *cwd, const char *p, char *out, usize n){ (void)cwd; return abspath(p, out, n); }
 static inline int vfs_stat(const char *p, struct vnode *vn){ return stat(p, (struct kstat *)vn); }
@@ -79,7 +80,6 @@ static inline int term_pop(int term, int wait){ (void)term; int *p = term_pendin
 static inline int term_intr_take(int term){ (void)term; int *p = term_pending(); if (*p >= 0) return 0; int key = pollkey(); if (key == 3) return 1; if (key >= 0) *p = key; return 0; }
 static inline void term_set_fg(int term, int pgid){ (void)term; set_foreground(pgid); }
 static inline u64 clock_counter(void){ return clock_ticks(); }
-static inline int wait_status(int pid, int *st, int flags){ (void)flags; return wait(pid, st); }
 static inline int kill_status(int pid, int code){ (void)code; return kill(pid); }
 /* read a whole file (or an fd to EOF) into a malloc'd, NUL-terminated buffer */
 static inline char *readfd(int fd, usize *len){

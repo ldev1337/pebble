@@ -6,7 +6,7 @@
 #include "../types.h"
 #include <stddef.h>
 
-#define KAPI_VERSION 3
+#define KAPI_VERSION 4
 
 #define E_NOENT    (-2)
 #define E_SRCH     (-3)
@@ -87,6 +87,7 @@ struct kapi {
     int    (*gettid)(void);
     int    (*spawn)(const char *path, char **argv, int fd0, int fd1, int fd2); /* -1 = inherit */
     int    (*wait)(int pid, int *status);
+    int    (*waitpid)(int pid, int *status, int flags);
     int    (*kill)(int pid);
     void   (*exit)(int code);
     /* threads + sync */

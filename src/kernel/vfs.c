@@ -1,7 +1,8 @@
 #include "kernel.h"
 /* VFS: mount table (longest prefix), path resolution, open() -> file objects.
- *   /      SlabFS (disk, writable, log-structured)      /tmp   ramfs      /proc   generated text files */
-static struct mount mounts[] = { { "/", &slab_ops }, { "/tmp", &ram_ops }, { "/proc", &proc_ops } };
+ *   /      SlabFS (disk, writable, log-structured)      /tmp   ramfs      /proc   generated text files      /dev   devices */
+extern const struct fsops dev_ops;
+static struct mount mounts[] = { { "/", &slab_ops }, { "/tmp", &ram_ops }, { "/proc", &proc_ops }, { "/dev", &dev_ops } };
 
 int vfs_init(void){ return slabfs_mount(); }
 static struct mount *find_mount(const char *p, const char **rel){

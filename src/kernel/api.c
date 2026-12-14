@@ -57,7 +57,8 @@ static int  w_spawn(const char *path, char **argv, int f0, int f1, int f2){
     }
     LEAVE; return r;
 }
-SYS(int, w_wait, (int pid, int *st), proc_wait(pid, st, 0))
+SYS(int, w_wait, (int pid, int *status), proc_wait(pid, status, 0))
+SYS(int, w_waitpid, (int pid, int *status, int flags), proc_wait(pid, status, flags))
 SYS(int, w_kill, (int pid), proc_kill_pid(pid, 137))
 static void w_exit(int c){ interrupts_disable(); sys_calls++; proc_exit(c); }
 SYS(int, w_tcreate, (void (*fn)(void *), void *a), thread_create(fn, a))
@@ -78,7 +79,7 @@ const struct kapi kapi_table = {
     KAPI_VERSION, w_putc, w_puts, w_printf, w_read, w_write, w_open, w_close, w_dup2, w_pipe,
     w_readdir, w_stat, w_mkdir, w_unlink, w_abspath, w_getenv, w_malloc, w_free, w_realloc,
     w_getkey, w_pollkey, w_tty_size, w_ms, w_clock_ticks, w_clock_khz, w_sleep, w_yield,
-    w_getpid, w_gettid, w_spawn, w_wait, w_kill, w_exit, w_tcreate, w_tjoin, w_texit, w_semw, w_semp, kstrerror, w_chdir, w_set_foreground
+    w_getpid, w_gettid, w_spawn, w_wait, w_waitpid, w_kill, w_exit, w_tcreate, w_tjoin, w_texit, w_semw, w_semp, kstrerror, w_chdir, w_set_foreground
 };
 
 /* first thing a program's main thread runs (user=1 => IF=1) */
