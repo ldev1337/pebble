@@ -31,11 +31,11 @@ void  *memcpy(void *d, const void *s, usize n);
 void  *memmove(void *d, const void *s, usize n);
 void  *memset(void *d, int c, usize n);
 int    memcmp(const void *a, const void *b, usize n);
-usize strlen(const char *s);
+usize  strlen(const char *s);
 int    strcmp(const char *a, const char *b);
 int    strncmp(const char *a, const char *b, usize n);
 char  *strchr(const char *s, int c);
-usize strlcpy(char *d, const char *s, usize n);
+usize  strlcpy(char *d, const char *s, usize n);
 
 /* heap.c */
 void  heap_init(void *base, usize size);
@@ -181,7 +181,7 @@ void sched_init(void);
 void schedule(void);
 void block_on(const void *chan);
 void wake(const void *chan);
-void sleep_ms(u64 ms);
+void sleep_ns(u64 ns);
 u64  uptime_ms(void);
 int  proc_spawn(const struct spawn *sp);
 int  proc_wait(int pid, int *status, int nohang);

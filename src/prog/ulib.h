@@ -41,10 +41,12 @@ static inline void free(void *p){ k->free(p); }
 static inline void *realloc(void *p, usize n){ return k->realloc(p, n); }
 static inline void *calloc(usize n, usize size){ void *p = malloc(n * size); return p ? memset(p, 0, n * size) : 0; }
 static inline int getpid(void){ return k->getpid(); }
+static inline int gettid(void){ return k->gettid(); }
 static inline int open(const char *p, int flags){ return k->open(p, flags); }
 static inline int close(int fd){ return k->close(fd); }
 static inline int dup2(int oldfd, int newfd){ return k->dup2(oldfd, newfd); }
 static inline int unlink(const char *p){ return k->unlink(p); }
+static inline int mkdir(const char *p){ return k->mkdir(p); }
 static inline int chdir(const char *p){ return k->chdir(p); }
 static inline void set_foreground(int pid){ k->set_foreground(pid); }
 static inline const char *getenv(const char *name){ return k->getenv(name); }
@@ -57,13 +59,24 @@ static inline int stat(const char *p, struct kstat *st){ return k->stat(p, st); 
 static inline int abspath(const char *p, char *out, usize n){ return k->abspath(p, out, n); }
 static inline int getkey(void){ return k->getkey(); }
 static inline int pollkey(void){ return k->pollkey(); }
+static inline void tty_size(int *w, int *h){ k->tty_size(w, h); }
+static inline u64 clock_ms(void){ return k->ms(); }
 static inline u64 clock_ticks(void){ return k->clock_ticks(); }
 static inline u64 clock_khz(void){ return k->clock_khz(); }
 static inline void yield(void){ k->yield(); }
+/* nanosleep: rem is never filled (sleeps are not interruptible); MSEC(n) = timespec for n milliseconds */
+struct timespec { long tv_sec, tv_nsec; };
+#define MSEC(n) (&(struct timespec){ (n) / 1000, (n) % 1000 * 1000000L })
+static inline int nanosleep(const struct timespec *req, struct timespec *rem){ (void)rem; k->sleep_ns((u64)req->tv_sec * 1000000000ULL + (u64)req->tv_nsec); return 0; }
 static inline int spawn(const char *p, char **av, int f0, int f1, int f2){ return k->spawn(p, av, f0, f1, f2); }
 static inline int wait(int pid, int *st){ return k->wait(pid, st); }
 static inline int waitpid(int pid, int *st, int flags){ return k->waitpid(pid, st, flags); }
 static inline int kill(int pid){ return k->kill(pid); }
+static inline int thread_create(void (*fn)(void *), void *arg){ return k->thread_create(fn, arg); }
+static inline int thread_join(int tid){ return k->thread_join(tid); }
+static inline void sem_wait(volatile int *s){ k->sem_wait(s); }
+static inline void sem_post(volatile int *s){ k->sem_post(s); }
+static inline u32 api_version(void){ return k->version; }
 static inline int vfs_abspath(const char *cwd, const char *p, char *out, usize n){ (void)cwd; return abspath(p, out, n); }
 static inline int vfs_stat(const char *p, struct vnode *vn){ return stat(p, (struct kstat *)vn); }
 static inline int vfs_readdir(const char *p, int i, struct kdirent *d){ return readdir(p, i, d); }
@@ -83,16 +96,16 @@ static inline u64 clock_counter(void){ return clock_ticks(); }
 static inline int kill_status(int pid, int code){ (void)code; return kill(pid); }
 /* read a whole file (or an fd to EOF) into a malloc'd, NUL-terminated buffer */
 static inline char *readfd(int fd, usize *len){
-    usize cap = 1024, n = 0; char *b = k->malloc(cap); if (!b) return 0;
+    usize cap = 1024, n = 0; char *b = malloc(cap); if (!b) return 0;
     for (;;) {
-        if (n + 512 >= cap) { cap *= 2; char *nb = k->realloc(b, cap); if (!nb) { k->free(b); return 0; } b = nb; }
-        long r = k->read(fd, b + n, cap - n - 1); if (r <= 0) break; n += r;
+        if (n + 512 >= cap) { cap *= 2; char *nb = realloc(b, cap); if (!nb) { free(b); return 0; } b = nb; }
+        long r = read(fd, b + n, cap - n - 1); if (r <= 0) break; n += r;
     }
     b[n] = 0; if (len) *len = n; return b;
 }
 static inline char *slurp(const char *path, usize *len){
-    int fd = k->open(path, O_RDONLY); if (fd < 0) return 0;
-    char *b = readfd(fd, len); k->close(fd); return b;
+    int fd = open(path, O_RDONLY); if (fd < 0) return 0;
+    char *b = readfd(fd, len); close(fd); return b;
 }
 /* next whitespace separated token from *p; returns 0 at end */
 static inline char *tok(char **p){

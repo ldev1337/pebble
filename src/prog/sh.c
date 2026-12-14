@@ -354,10 +354,11 @@ static int path_find(const char *name, char *out) {
     if (!vfs_stat(out, &vn) && vn.type == KT_FILE) return 0;
   } return E_NOENT;
 }
-static int b_echo(int argc, char **argv) {
-  int i = 1, nl = (argc > 1 && !strcmp(argv[1], "-n")) ? (i++, 0) : 1; for (; i < argc; i++) {
-    puts(argv[i]); if (i + 1 < argc) putchar(' ');
-  } if (nl) putchar('\n'); return 0;
+static int b_echo(int argc,char **argv){
+    int i=1,nl=(argc>1&&!strcmp(argv[1],"-n"))?(i++,0):1;
+    for(;i<argc;i++){printf("%s",argv[i]);if(i+1<argc)putchar(' ');}
+    if(nl)putchar('\n');
+    return 0;
 }
 static int b_pwd(int c, char **v) {
   (void)c; (void)v; printf("%s\n", shell_current()->cwd); return 0;
@@ -806,10 +807,10 @@ static int run_text(struct shell *sh, const char *text, int *incomplete) {
   if (sh->depth >= MAX_DEPTH) {
     puts("\x1b[91msh: nesting too deep\x1b[0m\n"); return 2;
   } int st; sh->depth++; if (sh->depth % 2 == 0) {
-    struct rtx x = {sh, text, incomplete, 1}; int t = k->thread_create(rtx_main, &x); if (t < 0) {
+    struct rtx x = {sh, text, incomplete, 1}; int t = thread_create(rtx_main, &x); if (t < 0) {
       puts("sh: out of memory\n"); if (incomplete) *incomplete = 0; st = 1;
     } else {
-      k->thread_join(t); st = x.st;
+      thread_join(t); st = x.st;
     }
   } else st = run_text_body(sh, text, incomplete); sh->depth--; return st;
 }
@@ -946,7 +947,7 @@ int main(int argc, char **argv) {
     if (!inc) continue; char *acc = malloc(2048); if (!acc) {
       out(sh, "sh: out of memory\n"); continue;
     } strlcpy(acc, line, 2048); while (inc) {
-      tw(sh, "\x1b[93m> \x1b[0m", 14); int m = readline(sh, line, 200); if (m < 0) {
+      out(sh, "\x1b[93m> \x1b[0m"); int m = readline(sh, line, 200); if (m < 0) {
         sh->status = 130; break;
       } if (strlen(acc) + m + 2 >= 2048) {
         out(sh, "sh: input too long\n"); break;

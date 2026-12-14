@@ -12,9 +12,9 @@ static int on_path(const char *p, int (*f)(const char *)){ ENTER; char a[128]; i
 
 VSYS(w_putc, (int c), char ch = (char)c; io_write(1, &ch, 1))
 VSYS(w_puts, (const char *s), kputs(s))
-static int  w_printf(const char *f, ...){
+static int w_printf(const char *f, ...){
     char b[512]; va_list ap; va_start(ap, f); int n = kvsnprintf(b, sizeof b, f, ap); va_end(ap);
-    ENTER; kputs(b); LEAVE; return n;
+    ENTER; io_write(1,b,n); LEAVE; return n;
 }
 SYS(long, w_read, (int fd, void *b, usize n), io_read(fd, b, n))
 SYS(long, w_write, (int fd, const void *b, usize n), io_write(fd, b, n))
@@ -40,7 +40,7 @@ VSYS(w_tty_size, (int *w, int *h), term_size(cur->proc->term, w, h))
 static u64 w_ms(void){ return uptime_ms(); }
 static u64 w_clock_ticks(void){ return clock_counter(); }
 static u64 w_clock_khz(void){ return clock_khz; }
-VSYS(w_sleep, (unsigned ms), sleep_ms(ms))
+VSYS(w_sleep, (u64 ns), sleep_ns(ns))
 VSYS(w_yield, (void), schedule())
 static int  w_getpid(void){ return cur->proc->pid; }
 static int  w_gettid(void){ return cur->tid; }

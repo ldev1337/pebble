@@ -129,9 +129,10 @@ void wake(const void *chan) {
     while ((t = *pp)) { if (t->chan == chan) { *pp = t->rq_next; t->state = T_RUN; rq_push_fast(t); } 
                         else pp = &t->rq_next;}
 }
-void sleep_ms(u64 ms){
-    if (!ms) { schedule(); return; }
-    u64 w = clock_counter() + ms * clock_khz;
+/* deadline in TSC ticks; split so ns * khz cannot overflow. Wake latency = timer period (1 ms). */
+void sleep_ns(u64 ns){
+    if (!ns) { schedule(); return; }
+    u64 w = clock_counter() + ns / 1000000 * clock_khz + ns % 1000000 * clock_khz / 1000000;
     cur->wake_ticks = w; cur->state = T_SLEEP;
     struct task **pp = &sleep_h;
     while (*pp && (*pp)->wake_ticks <= w) pp = &(*pp)->rq_next;

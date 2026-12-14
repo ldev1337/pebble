@@ -1,56 +1,80 @@
 #include "ulib.h"
-/* top: per-task CPU% from TSC cycle counters in /proc/tasks. q quits. `top -n N` = N refreshes then exit. */
 #define MAXT 48
 struct row { int tid, pid; char st; unsigned long cy, prev; char name[16]; };
-static struct row rows[MAXT]; static int nrows;
-static struct row old_rows[MAXT]; static int old_nrows;
+static struct row rows[MAXT], old_rows[MAXT];
+static int nrows, old_nrows;
 static unsigned long tsc_now, tsc_prev;
 
-static void snapshot(void){
+static void snapshot(void) {
     char *b = slurp("/proc/tasks", 0); if (!b) return;
-    memcpy(old_rows, rows, nrows * sizeof *rows); old_nrows = nrows;
-    char *p = b, *l; l = nextline(&p);
-    { char *q = l; tok(&q); tsc_now = atoul(tok(&q), 10); }
-    nextline(&p);                                            /* header */
+    memcpy(old_rows, rows, (usize)nrows * sizeof *rows); old_nrows = nrows;
+    char *p = b, *l = nextline(&p), *t;
+    if (l) { tok(&l); if ((t = tok(&l))) tsc_now = atoul(t, 10); }
+    nextline(&p);
     nrows = 0;
     while ((l = nextline(&p)) && nrows < MAXT) {
-        char *q = l; struct row *r = &rows[nrows++];
-        r->tid = atoi(tok(&q)); r->pid = atoi(tok(&q)); r->st = *tok(&q); r->cy = atoul(tok(&q), 10);
-        char *nm = tok(&q); int i = 0; while (nm && nm[i] && i < 15) { r->name[i] = nm[i]; i++; } r->name[i] = 0;
-        r->prev = 0;
-        for (int i = 0; i < old_nrows; i++) if (old_rows[i].tid == r->tid) { r->prev = old_rows[i].cy; break; }
+        struct row *r = &rows[nrows++];
+        char *t1 = tok(&l), *t2 = tok(&l), *t3 = tok(&l), *t4 = tok(&l), *nm = tok(&l);
+        r->tid = t1 ? atoi(t1) : 0; r->pid = t2 ? atoi(t2) : 0;
+        r->st = t3 ? *t3 : '?'; r->cy = t4 ? atoul(t4, 10) : 0; r->prev = 0;
+        int i = 0; while (nm && nm[i] && i < 15) { r->name[i] = nm[i]; i++; } r->name[i] = 0;
+        for (int j = 0; j < old_nrows; j++) if (old_rows[j].tid == r->tid) { r->prev = old_rows[j].cy; break; }
     }
-    k->free(b);
+    free(b);
 }
-static unsigned long field(const char *path, const char *key){
+static unsigned long field(const char *path, const char *key) {
     char *b = slurp(path, 0); unsigned long v = 0; if (!b) return 0;
-    char *p = b, *l; while ((l = nextline(&p))) { char *q = l; char *kn = tok(&q); if (kn && !strcmp(kn, key)) { char *x = tok(&q); if (x) v = atoul(x, 10); break; } }
-    k->free(b); return v;
+    for (char *p = b, *l, *kn, *x; (l = nextline(&p)); )
+        if ((kn = tok(&l)) && !strcmp(kn, key)) { if ((x = tok(&l))) v = atoul(x, 10); break; }
+    free(b); return v;
 }
-int main(int argc, char **argv){
-    int iters = -1; if (argc > 2 && !strcmp(argv[1], "-n")) iters = atoi(argv[2]);
+int main(int argc, char **argv) {
+    int iters = -1, batch = 0, dms = 1000, fpid = -1, noidle = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-b")) batch = 1;
+        else if (!strcmp(argv[i], "-i")) noidle = 1;
+        else if (!strcmp(argv[i], "-n") && i + 1 < argc) iters = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-d") && i + 1 < argc) dms = atoi(argv[++i]) * 1000;
+        else if (!strcmp(argv[i], "-p") && i + 1 < argc) fpid = atoi(argv[++i]);
+        else { write(2, "usage: top [-bi] [-n iter] [-d sec] [-p pid]\n", 45); return 2; }
+    }
+    if (dms < 50) dms = 50;
     snapshot(); tsc_prev = tsc_now;
-    int w, h; printf(ESC "[?25l" CLS);
+    int w = 80, h = 24, step = dms / 10 < 10 ? 10 : dms / 10;
+    if (!batch) printf(ESC "[?25l" CLS);
     for (int it = 0; iters < 0 || it < iters; it++) {
-        for (int i = 0; i < 10; i++) { int key = k->pollkey(); if (key == 'q' || key == 'Q') goto out; k->sleep_ms(iters > 0 ? 40 : 100); }
+        for (int i = 0; i < 10; i++) {
+            if (!batch) { int k = pollkey(); if (k == 'q' || k == 'Q') goto out; if (k == 'i' || k == 'I') noidle = !noidle; }
+            nanosleep(MSEC(step), 0);
+        }
         snapshot();
         unsigned long dt = tsc_now - tsc_prev; tsc_prev = tsc_now; if (!dt) dt = 1;
-        k->tty_size(&w, &h);
-        unsigned long idle = 0;
-        for (int i = 0; i < nrows; i++) if (rows[i].tid == 0) idle = rows[i].cy - rows[i].prev;
-        unsigned long mu = field("/proc/mem", "heap_used"), mt = field("/proc/mem", "heap_total"), cs = field("/proc/cpu", "ctx_switches");
-        int busy = (int)(100 - idle * 100 / dt); if (busy < 0) busy = 0;
-        printf(ESC "[H" ESC "[7m top - cpu %3d%%  heap %lu/%lu KiB  ctxsw %lu  tasks %d  (q quits)" ESC "[K" ESC "[0m\n", busy, mu >> 10, mt >> 10, cs, nrows);
-        printf(ESC "[1m  TID  PID S   CPU%%  NAME" ESC "[K" ESC "[0m\n");
-        int order[MAXT]; for (int i = 0; i < nrows; i++) order[i] = i;
-        for (int i = 1; i < nrows; i++) { int kx = order[i], j = i - 1; while (j >= 0 && rows[order[j]].cy - rows[order[j]].prev < rows[kx].cy - rows[kx].prev) { order[j + 1] = order[j]; j--; } order[j + 1] = kx; }
-        for (int i = 0; i < nrows && i < h - 3; i++) {
-            struct row *r = &rows[order[i]]; unsigned long d = r->cy - r->prev; unsigned long pc10 = d * 1000 / dt;
-            printf(" %4d %4d %c %3lu.%lu  %s" ESC "[K\n", r->tid, r->pid, r->st, pc10 / 10, pc10 % 10, r->tid == 0 ? "idle" : r->name);
+        if (!batch) tty_size(&w, &h);
+        unsigned long idle = 0, mu = field("/proc/mem", "heap_used"), mt = field("/proc/mem", "heap_total"), cs = field("/proc/cpu", "ctx_switches");
+        int nrun = 0;
+        for (int i = 0; i < nrows; i++) { if (!rows[i].tid) idle = rows[i].cy - rows[i].prev; if (rows[i].st == 'R') nrun++; }
+        int busy = (int)(100 - idle * 100 / dt); busy = busy < 0 ? 0 : busy > 100 ? 100 : busy;
+        if (!batch) printf(ESC "[H");
+        printf("top - cpu: %3d%% us/sy, %3d%% id | ctxsw: %lu\nTasks: %3d total, %3d running, %3d sleeping\nMem:   %lu KiB total, %lu KiB used, %lu KiB free\n\n",
+               busy, 100 - busy, cs, nrows, nrun, nrows - nrun, mt >> 10, mu >> 10, (mt >= mu ? mt - mu : 0) >> 10);
+        printf(batch ? "  PID   TID S  %%CPU COMMAND\n" : ESC "[7m  PID   TID S  %%CPU COMMAND" ESC "[K" ESC "[0m\n");
+        int ord[MAXT]; for (int i = 0; i < nrows; i++) ord[i] = i;
+        for (int i = 1; i < nrows; i++) {
+            int kx = ord[i], j = i - 1;
+            while (j >= 0 && rows[ord[j]].cy - rows[ord[j]].prev < rows[kx].cy - rows[kx].prev) { ord[j + 1] = ord[j]; j--; }
+            ord[j + 1] = kx;
         }
-        printf(ESC "[J");
+        for (int i = 0, shown = 0, lim = batch ? nrows : h - 5; i < nrows && shown < lim; i++) {
+            struct row *r = &rows[ord[i]];
+            if ((noidle && !r->tid) || (fpid >= 0 && r->pid != fpid)) continue;
+            unsigned long pc10 = (r->cy - r->prev) * 1000 / dt;
+            printf(batch ? "%5d %5d %c %3lu.%lu %s\n" : "%5d %5d %c %3lu.%lu %s" ESC "[K\n",
+                   r->pid, r->tid, r->st, pc10 / 10, pc10 % 10, r->tid ? r->name : "idle");
+            shown++;
+        }
+        if (!batch) printf(ESC "[J"); else if (iters < 0 || it + 1 < iters) printf("\n");
     }
 out:
-    printf(ESC "[?25h" ESC "[0m" CLS);
+    if (!batch) printf(ESC "[?25h" ESC "[0m" CLS);
     return 0;
 }

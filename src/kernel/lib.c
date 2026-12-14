@@ -67,7 +67,7 @@ int ksnprintf(char *b, usize n, const char *f, ...){
 int kprintf(const char *f, ...){
     char b[512]; va_list ap; va_start(ap, f);
     int r = kvsnprintf(b, sizeof b, f, ap); va_end(ap);
-    kputs(b); return r;
+    io_write(1,b,r); return r;
 }
 
 char klog_buf[8192]; unsigned klog_len;

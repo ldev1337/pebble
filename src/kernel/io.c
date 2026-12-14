@@ -117,4 +117,4 @@ int io_pipe(int fds[2]){
 void io_init(void){
     for (int i = 0; i < 3; i++) procs[0]->fd[i] = fo_new(F_TTY);
 }
-void kputs(const char *s){ io_write(1, s, strlen(s)); }
+void kputs(const char *s){ io_write(1,s,strlen(s)); io_write(1,"\n",1); }
