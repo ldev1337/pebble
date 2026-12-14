@@ -1,35 +1,5 @@
 #include "ulib.h"
 
-static int die(const char *s, int rc) { write(2, s, strlen(s)); return rc; }
-
-static int pnum(const char *s, int base, unsigned long *out) {
-    if (!s || !*s) return 0;
-    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) { base = 16; s += 2; }
-    unsigned long v = 0;
-    int ok = 0;
-    while (*s) {
-        unsigned d = (unsigned)(*s - '0');
-        if (d >= 10 && base == 16) {
-            if (*s >= 'a' && *s <= 'f') d = (unsigned)(*s - 'a' + 10);
-            else if (*s >= 'A' && *s <= 'F') d = (unsigned)(*s - 'A' + 10);
-        }
-        if (d >= (unsigned)base) break;
-        ok = 1;
-        v = v * (unsigned long)base + d;
-        s++;
-    }
-    if (!ok) return 0;
-    if (*s) {
-        if (s[1] || base == 16) return 0;
-        if (*s == 'b') v *= 512UL;
-        else if (*s == 'k' || *s == 'K') v *= 1024UL;
-        else if (*s == 'm' || *s == 'M') v *= 1048576UL;
-        else return 0;
-    }
-    *out = v;
-    return 1;
-}
-
 static void dump(unsigned long a, const unsigned char *b, int n, int w) {
     printf("%08lx  ", a);
     if (w == 1) {
@@ -66,24 +36,24 @@ int main(int argc, char **argv) {
             else if (*p == 'v') verb = 1;
             else if (*p == 'n') {
                 const char *arg = p[1] ? p + 1 : (i < argc ? argv[i++] : 0);
-                if (!pnum(arg, 10, &n)) return die("peek: invalid length\n", 2);
+                if (!parse_num(arg, 10, 1, 1, &n)) return die(2, "peek: invalid length\n");
                 has_n = 1;
                 break;
-            } else return die("usage: peek [-Cbhwqv] [-n len] addr [len]\n", 2);
+            } else return die(2, "usage: peek [-Cbhwqv] [-n len] addr [len]\n");
         }
     }
 
     int rem = argc - i;
     if (rem < 1 || rem > (has_n ? 1 : 2))
-        return die("usage: peek [-Cbhwqv] [-n len] addr [len]\n", 2);
-    if (!pnum(argv[i], 16, &a))
-        return die("peek: invalid address\n", 2);
-    if (rem == 2 && !pnum(argv[i + 1], 10, &n))
-        return die("peek: invalid length\n", 2);
+        return die(2, "usage: peek [-Cbhwqv] [-n len] addr [len]\n");
+    if (!parse_ulong(argv[i], 16, &a))
+        return die(2, "peek: invalid address\n");
+    if (rem == 2 && !parse_num(argv[i + 1], 10, 1, 1, &n))
+        return die(2, "peek: invalid length\n");
     if (w > 1 && ((a & (unsigned long)(w - 1)) || (n & (unsigned long)(w - 1))))
-        return die("peek: unaligned address or length\n", 2);
+        return die(2, "peek: unaligned address or length\n");
     if (a >= 0x40000000UL || n > 0x40000000UL - a)
-        return die("peek: address outside identity-mapped 1 GiB\n", 1);
+        return die(1, "peek: address outside identity-mapped 1 GiB\n");
 
     unsigned char row[16], prev[16];
     int has_prev = 0, star = 0;

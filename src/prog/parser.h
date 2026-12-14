@@ -1,7 +1,6 @@
 #ifndef PARSER_H
 #define PARSER_H
 #include "ulib.h"
-typedef u8 u8;
 /* Shell grammar (recursive descent -> AST):
  *   list     := andor { (';' | '&' | NEWLINE) andor }
  *   andor    := pipeline { ('&&' | '||') pipeline }

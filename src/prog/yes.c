@@ -1,12 +1,2 @@
 #include "ulib.h"
-int main(int argc, char **argv) {
-    char line[256]; int n = 0;
-    if (argc < 2) line[n++] = 'y';
-    for (int i = 1; i < argc && n < 254; i++) {
-        if (i > 1) line[n++] = ' ';
-        for (const char *s = argv[i]; *s && n < 254;) line[n++] = *s++;
-    }
-    line[n++] = '\n';
-    while (write(1, line, n) > 0);
-    return 0;
-}
+int main(int argc,char **argv){for(;;){if(argc==1){if(writeall(1,"y\n",2)<0)return 1;}else{for(int i=1;i<argc;i++){if(i>1&&writeall(1," ",1)<0)return 1;if(writeall(1,argv[i],strlen(argv[i]))<0)return 1;}if(writeall(1,"\n",1)<0)return 1;}}}

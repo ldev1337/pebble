@@ -89,10 +89,7 @@ static void eb_put(struct eb *e, char c, u8 f) {
 static void eb_str(struct eb *e, const char *s, usize n, u8 f) {
   for (usize i = 0; i < n; i++) eb_put(e, s[i], f);
 }
-static int atoi_(const char *s) {
-  int n = 0, neg = (*s == '-'); if (neg) s++;
-  while (*s >= '0' && *s <= '9') n = n * 10 + (*s++ - '0'); return neg ? -n : n;
-}
+
 static int run_text(struct shell *sh, const char *text, int *incomplete);
 
 /* ---------------- arithmetic: $(( ... )) ---------------- */
@@ -113,7 +110,7 @@ static long a_atom(void) {
     ap_++; return !a_atom();
   } if (is_id(*ap_, 1)) {
     char nm[16]; int l = 0; while (is_id(*ap_, 0) && l < 15) nm[l++] = *ap_++;
-    nm[l] = 0; const char *v = env_get(nm); return v ? atoi_(v) : 0;
+    nm[l] = 0; const char *v = env_get(nm); return v ? atoi(v) : 0;
   } long v = 0; int any = 0; if (ap_[0] == '0' && (ap_[1] == 'x' || ap_[1] == 'X')) {
     for (ap_ += 2;; ap_++, any = 1) {
       int d = *ap_ >= '0' && *ap_ <= '9' ? *ap_ - '0' : *ap_ >= 'a' && *ap_ <= 'f' ? *ap_ - 'a' + 10
@@ -344,7 +341,7 @@ static void reap_jobs(struct shell *sh) {
     }
   }
 }
-static void print_err(const char *who, const char *what, int e) { printf("\x1b[91m%s: %s: %s\x1b[0m\n", who, what, strerror(e)); }
+static void print_err(const char *who, const char *what, int e) { errfile(who, what, e); }
 static int apath(const char *p, char *o) { return vfs_abspath(shell_current()->cwd, p, o, 128); }
 static int path_find(const char *name, char *out) {
   struct vnode vn; if (strchr(name, '/')) return (!apath(name, out) && !vfs_stat(out, &vn)) ? 0 : E_NOENT;
@@ -364,6 +361,7 @@ static int b_pwd(int c, char **v) {
   (void)c; (void)v; printf("%s\n", shell_current()->cwd); return 0;
 }
 static int b_cd(int argc, char **argv) {
+  if (argc > 2) { return die(1,"cd: too many arguments\n"); }
   char *a = malloc(128); const char *t = argc > 1 ? argv[1] : (env_get("HOME") ? env_get("HOME") : "/");
   struct vnode vn; int ok = a && !apath(t, a), e = ok ? vfs_stat(a, &vn) : 0;
   if (ok && !e && (vn.type != KT_DIR || chdir(a))) e = E_NOTDIR;
@@ -399,15 +397,13 @@ static int b_ls(int argc, char **argv) {
   for (int i = 1; i < argc; i++) if (strcmp(argv[i], "-l")) rc |= ls_one(argv[i], lflag, np > 1); return rc;
 }
 static int b_cat(int argc, char **argv) {
-  char *buf = malloc(640), *a = buf + 512; long n; int rc = 0; if (!buf) return 1; if (argc == 1) {
-    while ((n = read(0, buf, 512)) > 0) write(1, buf, n); free(buf); return 0;
-  } for (int i = 1; i < argc; i++) {
-    struct fobj *f; int r = apath(argv[i], a) ? E_INVAL : fopen(a, O_RDONLY, &f); if (r) {
-      print_err("cat", argv[i], r); rc = 1; continue;
-    } while ((n = fread(f, buf, 512)) > 0) if (write(1, buf, n) < 0) break; if (n < 0) {
-      print_err("cat", argv[i], (int)n); rc = 1;
-    } fclose(f);
-  } free(buf); return rc;
+  int rc = 0; if (argc == 1) return copyfd(0, 1) < 0;
+  for (int i = 1; i < argc; i++) {
+    int si = !strcmp(argv[i], "-"), fd = si ? 0 : open(argv[i], O_RDONLY);
+    if (fd < 0) { print_err("cat", argv[i], fd); rc = 1; continue; }
+    long r = copyfd(fd, 1); if (!si) close(fd);
+    if (r < 0) { print_err("cat", argv[i], (int)r); rc = 1; }
+  } return rc;
 }
 static int b_kv(int argc, char **argv, int alias) {
   struct shell *sh = shell_current(); if (argc == 1) {
@@ -416,7 +412,7 @@ static int b_kv(int argc, char **argv, int alias) {
   } for (int i = 1; i < argc; i++) {
     char *eq = strchr(argv[i], '='); if (!eq) {
       if (!alias) {
-        printf("set: expected NAME=value, got '%s'\n", argv[i]); return 1;
+        return die(1,"set: expected NAME=value\n");
       } const char *v = alias_get(sh, argv[i]); if (v) printf("alias %s='%s'\n", argv[i], v); continue;
     } *eq = 0; int r = kv_set(sh, argv[i], eq + 1, alias); if (r) {
       print_err(alias ? "alias" : "set", argv[i], r); return 1;
@@ -433,7 +429,7 @@ static int b_unalias(int c, char **v) {
 }
 static int b_disk(int c, char **v) {
   (void)c; (void)v; char *b = slurp("/proc/mounts", 0); if (!b) {
-    puts("disk information unavailable\n"); return 1;
+    return die(1,"disk information unavailable\n");
   } puts(b); free(b); return 0;
 }
 static int b_history(int c, char **v) {
@@ -449,7 +445,7 @@ static int b_jobs(int c, char **v) {
 }
 static int b_wait(int argc, char **argv) {
   struct shell *sh = shell_current();
-  int st = 0, target = argc > 1 ? atoi_(argv[1]) : 0; for (int i = 0; i < 8; i++) {
+  int st = 0, target = argc > 1 ? atoi(argv[1]) : 0; for (int i = 0; i < 8; i++) {
     struct job *j = &sh->jobs[i]; if (!j->id) continue; if (target) {
       int ok = 0; for (int k = 0; k < j->npids; k++) if (j->pids[k] == target) ok = 1; if (!ok) continue;
     } for (int k = 0; k < j->npids; k++) if (j->pids[k]) {
@@ -459,16 +455,16 @@ static int b_wait(int argc, char **argv) {
 }
 static int b_kill(int argc, char **argv) {
   if (argc < 2) {
-    puts("usage: kill [-9] pid...\n"); return 1;
+    return die(2,"usage: kill [-9] pid...\n");
   } int rc = 0; for (int i = 1; i < argc; i++) {
-    if (argv[i][0] == '-') continue; int r = kill_status(atoi_(argv[i]), 137); if (r) {
+    if (argv[i][0] == '-') continue; int r = kill_status(atoi(argv[i]), 137); if (r) {
       print_err("kill", argv[i], r); rc = 1;
     }
   } return rc;
 }
 static int b_test(int argc, char **argv) {
   if (!strcmp(argv[0], "[") && (argc < 2 || strcmp(argv[--argc], "]"))) {
-    puts("[: missing ]\n"); return 2;
+    return die(2,"[: missing ]\n");
   } char **a = argv + 1; int n = argc - 1, neg = (n > 0 && !strcmp(a[0], "!")); if (neg) {
     a++; n--;
   } int r = 0; if (n == 1) r = a[0][0] != 0; else if (n == 2) {
@@ -478,19 +474,19 @@ static int b_test(int argc, char **argv) {
       char *ab = malloc(128); r = ab && !apath(a[1], ab) && !vfs_stat(ab, &vn); free(ab);
       if (r && op[1] != 'e') r = vn.type == (op[1] == 'f' ? KT_FILE : KT_DIR);
     } else {
-      printf("test: unknown operator %s\n", op); return 2;
+      return die(2,"test: unknown operator\n");
     }
   } else if (n == 3) {
     const char *x = a[0], *op = a[1], *y = a[2]; if (!strcmp(op, "=") || !strcmp(op, "=="))
     r = !strcmp(x, y); else if (!strcmp(op, "!=")) r = strcmp(x, y) != 0; else if (!strcmp(op, "-eq"))
-    r = atoi_(x) == atoi_(y); else if (!strcmp(op, "-ne"))
-    r = atoi_(x) != atoi_(y); else if (!strcmp(op, "-lt")) r = atoi_(x) < atoi_(y);
-    else if (!strcmp(op, "-le")) r = atoi_(x) <= atoi_(y); else if (!strcmp(op, "-gt")) r = atoi_(x) > atoi_(y);
-    else if (!strcmp(op, "-ge")) r = atoi_(x) >= atoi_(y); else {
-      printf("test: unknown operator %s\n", op); return 2;
+    r = atoi(x) == atoi(y); else if (!strcmp(op, "-ne"))
+    r = atoi(x) != atoi(y); else if (!strcmp(op, "-lt")) r = atoi(x) < atoi(y);
+    else if (!strcmp(op, "-le")) r = atoi(x) <= atoi(y); else if (!strcmp(op, "-gt")) r = atoi(x) > atoi(y);
+    else if (!strcmp(op, "-ge")) r = atoi(x) >= atoi(y); else {
+      return die(2,"test: unknown operator\n");
     }
   } else if (n > 3) {
-    puts("test: too many arguments\n"); return 2;
+    return die(2,"test: too many arguments\n");
   } return (r ^ neg) ? 0 : 1;
 }
 static int b_read(int argc, char **argv) {
@@ -500,12 +496,12 @@ static int b_read(int argc, char **argv) {
 }
 static int b_source(int argc, char **argv) {
   if (argc < 2) {
-    puts("usage: source file [args]\n"); return 1;
+    return die(2,"usage: source file [args]\n");
   } char *a = malloc(128); int r = (a && !apath(argv[1], a)) ? run_script(shell_current(), a, argc - 1, argv + 1) : 1; free(a); return r;
 }
 static int b_time(int argc, char **argv) {
   if (argc < 2) {
-    puts("usage: time command...\n"); return 1;
+    return die(2,"usage: time command...\n");
   } u64 t0 = clock_counter(); int r = run_argv(shell_current(), argc - 1, argv + 1);
   u64 dt = clock_counter() - t0; unsigned long us = (unsigned long)(dt * 1000 / clock_khz());
   printf("\x1b[90mreal %lu.%03lu ms  (%lu Mcycles)\x1b[0m\n", us / 1000, us % 1000, (unsigned long)(dt >> 20));
@@ -516,7 +512,7 @@ static int b_type(int argc, char **argv) {
     const char *al = alias_get(sh, argv[i]); if (al) printf("%s is an alias for '%s'\n", argv[i], al);
     else if (find_builtin(argv[i])) printf("%s is a shell builtin\n", argv[i]);
     else if (!path_find(argv[i], p)) printf("%s is %s\n", argv[i], p); else {
-      printf("%s: not found\n", argv[i]); rc = 1;
+      errmsg("type", argv[i], "not found"); rc = 1;
     }
   } free(p); return rc;
 }
@@ -598,10 +594,10 @@ static int fds_push(struct iov *io, int *save) {
 static int apply_redirs(struct shell *sh, struct redir *r, struct iov *io) {
   for (; r; r = r->next) {
     if (r->fd < 0 || r->fd > 2) {
-      puts("sh: only fds 0-2 can be redirected\n"); return 1;
+      return die(1,"sh: only fds 0-2 can be redirected\n");
     } if (r->kind == R_DUP) {
       if (r->dupfd < 0 || r->dupfd > 2) {
-        puts("sh: bad fd duplication\n"); return 1;
+        return die(1,"sh: bad fd duplication\n");
       } struct fobj *src = io->f[r->dupfd] ? io->f[r->dupfd] : &stdio_fds[r->dupfd];
       if (io->f[r->fd]) fclose(io->f[r->fd]); io->f[r->fd] = fref(src); continue;
     } char *t = expand_one(sh, r->target), *ab = malloc(128); struct fobj *f;
@@ -671,7 +667,7 @@ static NOINL void job_add(struct shell *sh, int *pids, int n, int pgid, const ch
     *j = (struct job){.id = ++sh->next_job, .pgid = pgid, .text = dups(text), .pg = pg};
     for (int k = 0; k < n && k < 8; k++) j->pids[j->npids++] = pids[k];
     if (pg) pg->refs++; printf("\x1b[90m[%d] %d\x1b[0m\n", j->id, pids[n - 1]); return;
-  } puts("sh: too many background jobs\n");
+  } die(1,"sh: too many background jobs\n");
 }
 static int run_node(struct shell *sh, struct node *n, struct prog *pg);
 static void expand_cmd(struct shell *sh, struct node *c, struct vec *av) {
@@ -689,7 +685,7 @@ struct saved {
 static struct saved *assign_temp(struct shell *sh, struct word *a, int *np) {
   int cnt = 0, n = 0; *np = 0; for (struct word *w = a; w && cnt < 8; w = w->next) cnt++;
   if (!cnt) return 0; struct saved *sv = malloc(cnt * sizeof *sv); if (!sv) {
-    puts("sh: out of memory\n"); return 0;
+    die(1,"sh: out of memory\n"); return 0;
   } for (; a && n < cnt; a = a->next, n++) {
     const char *eq = strchr(a->s, '='); sv[n].k = dupn(a->s, eq - a->s); const char *old = env_get(sv[n].k);
     sv[n].v = old ? dups(old) : 0; char *v = expand_one(sh, eq + 1); env_set(sh, sv[n].k, v); free(v);
@@ -751,7 +747,7 @@ static NOINL int run_multi(struct shell *sh, struct node *p, int bg, struct prog
   int pids[8], np = 0, pgid = 0; struct fobj *prev_r = 0;
   for (struct node *c = p->a; c && np < 8; c = c->next) {
     struct fobj *r = 0, *w = 0; if (c->next && pipe_files(&r, &w)) {
-      puts("sh: cannot create pipe\n"); break;
+      die(1,"sh: cannot create pipe\n"); break;
     } struct iov io = {{prev_r, w, 0}}; prev_r = r; int pid = 0; if (c->type == N_CMD) {
       struct vec av = {0}; int ns = 0; struct saved *sv = assign_temp(sh, c->assign, &ns); expand_cmd(sh, c, &av);
       if (av.n && !apply_redirs(sh, c->redirs, &io)) pid = spawn_argv(sh, av.n, av.v, &io, pgid);
@@ -787,9 +783,9 @@ static int run_text_body(struct shell *sh, const char *text, int *incomplete) {
     free(pg); return 1;
   } struct node *root; const char *err = 0; int r = parse_program(text, &pg->ar, &root, &err), st = 0;
   if (incomplete) *incomplete = (r == 1); if (r == 1 && !incomplete) {
-    puts("sh: syntax error: unexpected end of input\n"); st = 2;
+    die(2,"sh: syntax error: unexpected end of input\n"); st = 2;
   } else if (r < 0) {
-    printf("\x1b[91msh: %s\x1b[0m\n", err); st = 2;
+    writeall(2,"sh: ",4); writeall(2,err,strlen(err)); writeall(2,"\n",1); st = 2;
   } else if (r == 0) {
     char *save = dups(sh->curtext);
     const char *nl = strchr(text, '\n'); usize l = nl ? (usize)(nl - text) : len;
@@ -808,7 +804,7 @@ static int run_text(struct shell *sh, const char *text, int *incomplete) {
     puts("\x1b[91msh: nesting too deep\x1b[0m\n"); return 2;
   } int st; sh->depth++; if (sh->depth % 2 == 0) {
     struct rtx x = {sh, text, incomplete, 1}; int t = thread_create(rtx_main, &x); if (t < 0) {
-      puts("sh: out of memory\n"); if (incomplete) *incomplete = 0; st = 1;
+      die(1,"sh: out of memory\n"); if (incomplete) *incomplete = 0; st = 1;
     } else {
       thread_join(t); st = x.st;
     }
@@ -936,7 +932,7 @@ int main(int argc, char **argv) {
     if (argc < 4) return 2; struct shell *sh = shell_copy(argv[2]); if (!sh) return 1; active_shell = sh;
     int r = !strcmp(argv[1], "--builtin") ? run_argv(sh, argc - 3, argv + 3) : !strcmp(argv[1], "--node") ? run_node(sh, (struct node *)ptr_value(argv[3]), 0)
     : (argc < 5 ? 2 : run_script(sh, argv[3], argc - 3, argv + 3)); shell_free(sh); return r;
-  } int term = argc > 1 ? atoi_(argv[1]) : 0;
+  } int term = argc > 1 ? atoi(argv[1]) : 0;
   struct shell *sh = shell_new(term); if (!sh) return 1; active_shell = sh; struct vnode vn;
   if (!vfs_stat("/etc/profile", &vn)) run_script(sh, "/etc/profile", 1, (char *[]){"profile", 0});
   if (!vfs_stat("/etc/motd", &vn) && term == 0) b_cat(2, (char *[]){"cat", "/etc/motd", 0});

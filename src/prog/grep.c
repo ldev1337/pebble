@@ -47,49 +47,30 @@ static int match(const char *pat, const char *s) {
     do { if (mhere(pat, s)) return 1; } while (*s++);
     return 0;
 }
-int main(int argc, char **argv) {
-    int inv = 0, cnt = 0, lno = 0, lfn = 0, qit = 0, i = 1;
-    const char *pat = 0;
-    for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
-        if (!strcmp(argv[i], "--")) { i++; break; }
-        for (char *f = argv[i] + 1; *f; f++)
-            if (*f == 'v') inv = 1;
-            else if (*f == 'c') cnt = 1;
-            else if (*f == 'i') ic = 1;
-            else if (*f == 'n') lno = 1;
-            else if (*f == 'l') lfn = 1;
-            else if (*f == 'q') qit = 1;
-            else if (*f == 'F') fix = 1;
-            else if (*f == 'e') { pat = f[1] ? f + 1 : (++i < argc ? argv[i] : 0); break; }
-            else { puts("usage: grep [-ivcnlqF] [-e pat] pattern [file...]\n"); return 2; }
+static int fullmatch(const char *pat,const char *s){
+    if(fix)return strlen(pat)==strlen(s)&&match(pat,s);char b[260];usize n=strlen(pat);if(n>256)return 0;b[0]='^';memcpy(b+1,pat,n);b[n+1]='$';b[n+2]=0;return match(b,s);
+}
+int main(int argc,char **argv){
+    int inv=0,cnt=0,lno=0,lfn=0,qit=0,label=0,silent=0,whole=0,i=1;const char *pat=0;
+    for(;i<argc&&argv[i][0]=='-'&&argv[i][1];i++){
+        if(!strcmp(argv[i],"--")){i++;break;}
+        for(char *f=argv[i]+1;*f;f++)if(*f=='v')inv=1;else if(*f=='c')cnt=1;else if(*f=='i')ic=1;else if(*f=='n')lno=1;else if(*f=='l')lfn=1;else if(*f=='q')qit=1;else if(*f=='F')fix=1;else if(*f=='h')label=-1;else if(*f=='H')label=1;else if(*f=='s')silent=1;else if(*f=='x')whole=1;else if(*f=='e'){
+            pat=f[1]?f+1:i+1<argc?argv[++i]:0;if(!pat)return die(2,"grep: option requires a pattern -- e\n");break;
+        }else return die(2,"usage: grep [-ivcnlqFhHsx] [-e pattern] pattern [file ...]\n");
     }
-    if (!pat && i < argc) pat = argv[i++];
-    if (!pat) { puts("usage: grep [-ivcnlqF] [-e pat] pattern [file...]\n"); return 2; }
-    int nfiles = argc - i, err = 0;
-    long tot = 0;
-    for (int fi = 0; fi < (nfiles ? nfiles : 1); fi++) {
-        const char *fn = nfiles ? argv[i + fi] : 0;
-        usize n; char *b = fn ? slurp(fn, &n) : readfd(0, &n);
-        if (!b) { printf("grep: %s: cannot read\n", fn ? fn : "stdin"); err = 2; continue; }
-        char *p = b, *l; long m = 0, ln = 0;
-        while ((l = nextline(&p))) {
-            ln++;
-            if (match(pat, l) != inv) {
-                m++; tot++;
-                if (qit) { free(b); return 0; }
-                if (lfn) { printf("%s\n", fn ? fn : "(standard input)"); break; }
-                if (!cnt) {
-                    if (nfiles > 1) printf("%s:", fn);
-                    if (lno) printf("%ld:", ln);
-                    printf("%s\n", l);
-                }
+    if(!pat&&i<argc)pat=argv[i++];if(!pat)return die(2,"usage: grep [-ivcnlqFhHsx] [-e pattern] pattern [file ...]\n");
+    int nf=argc-i,err=0;long total=0;
+    for(int fi=0;fi<(nf?nf:1);fi++){
+        const char *fn=nf?argv[i+fi]:0;int si=!fn||!strcmp(fn,"-"),fd=si?0:open(fn,O_RDONLY);if(fd<0){if(!silent)errfile("grep",fn,fd);err=1;continue;}
+        usize n;char *b=readfd(fd,&n);if(!si)close(fd);if(!b){if(!silent)errfile("grep",si?"standard input":fn,E_IO);err=1;continue;}
+        char *p=b,*line;long m=0,ln=0;while((line=nextline(&p))){ln++;int hit=whole?fullmatch(pat,line):match(pat,line);
+            if(hit!=inv){
+                m++;total++;if(qit){free(b);return 0;}
+                if(lfn){printf("%s\n",si?"(standard input)":fn);break;}
+                if(!cnt){if((label==1||(label==0&&nf>1))&&label!=-1)printf("%s:",si?"(standard input)":fn);if(lno)printf("%ld:",ln);printf("%s\n",line);}
             }
         }
-        if (cnt && !lfn) {
-            if (nfiles > 1) printf("%s:", fn);
-            printf("%ld\n", m);
-        }
-        free(b);
+        if(cnt&&!lfn){if((label==1||(label==0&&nf>1))&&label!=-1)printf("%s:",si?"(standard input)":fn);printf("%ld\n",m);}free(b);
     }
-    return err ? 2 : (tot ? 0 : 1);
+    return err?2:total?0:1;
 }

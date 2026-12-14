@@ -1,44 +1,6 @@
 #include "ulib.h"
 
-static int die(const char *s) { write(2, s, strlen(s)); return 2; }
 
-static void eopen(const char *fn, int err) {
-    write(2, "hexdump: ", 9);
-    write(2, fn, strlen(fn));
-    write(2, ": ", 2);
-    const char *m = strerror(err);
-    write(2, m, strlen(m));
-    write(2, "\n", 1);
-}
-
-static int pnum(const char *s, unsigned long *out) {
-    if (!s || !*s) return 0;
-    int base = 10;
-    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) { base = 16; s += 2; }
-    unsigned long v = 0;
-    int ok = 0;
-    while (*s) {
-        unsigned d = (unsigned)(*s - '0');
-        if (d >= 10 && base == 16) {
-            if (*s >= 'a' && *s <= 'f') d = (unsigned)(*s - 'a' + 10);
-            else if (*s >= 'A' && *s <= 'F') d = (unsigned)(*s - 'A' + 10);
-        }
-        if (d >= (unsigned)base) break;
-        ok = 1;
-        v = v * (unsigned long)base + d;
-        s++;
-    }
-    if (!ok) return 0;
-    if (*s) {
-        if (s[1]) return 0;
-        if (*s == 'b') v *= 512UL;
-        else if (*s == 'k' || *s == 'K') v *= 1024UL;
-        else if (*s == 'm' || *s == 'M') v *= 1048576UL;
-        else return 0;
-    }
-    *out = v;
-    return 1;
-}
 
 static void dump_line(unsigned long off, const unsigned char *b, int n) {
     printf("%08lx  ", off);
@@ -66,13 +28,13 @@ int main(int argc, char **argv) {
                 char opt = *p;
                 const char *arg = p[1] ? p + 1 : (i < argc ? argv[i++] : 0);
                 unsigned long val = 0;
-                if (!arg || !pnum(arg, &val))
-                    return die(opt == 'n' ? "hexdump: invalid length\n" : "hexdump: invalid offset\n");
+                if (!arg || !parse_size_auto(arg, &val))
+                    return die(2, opt == 'n' ? "hexdump: invalid length\n" : "hexdump: invalid offset\n");
                 if (opt == 'n') { max = val; has_max = 1; }
                 else skip = val;
                 break;
             } else {
-                return die("usage: hexdump [-Cv] [-n length] [-s offset] [file ...]\n");
+                return die(2, "usage: hexdump [-Cv] [-n length] [-s offset] [file ...]\n");
             }
         }
     }
@@ -87,13 +49,13 @@ int main(int argc, char **argv) {
         const char *fn = nfiles ? argv[i + fi] : "-";
         int is_in = !strcmp(fn, "-");
         int fd = is_in ? 0 : open(fn, O_RDONLY);
-        if (fd < 0) { eopen(fn, fd); rc = 1; continue; }
+        if (fd < 0) { errfile("hexdump",fn, fd); rc = 1; continue; }
 
         while (!has_max || rem > 0) {
             if (skip > 0) {
                 int want = skip < 16 ? (int)skip : 16;
                 long r = read(fd, b, want);
-                if (r <= 0) { if (r < 0) { eopen(fn, (int)r); rc = 1; } break; }
+                if (r <= 0) { if (r < 0) { errfile("hexdump",fn, (int)r); rc = 1; } break; }
                 skip -= (unsigned long)r;
                 off += (unsigned long)r;
                 continue;
@@ -101,7 +63,7 @@ int main(int argc, char **argv) {
             int want = 16 - fill;
             if (has_max && rem < (unsigned long)want) want = (int)rem;
             long r = read(fd, b + fill, want);
-            if (r <= 0) { if (r < 0) { eopen(fn, (int)r); rc = 1; } break; }
+            if (r <= 0) { if (r < 0) { errfile("hexdump",fn, (int)r); rc = 1; } break; }
             fill += (int)r;
             if (has_max) rem -= (unsigned long)r;
 

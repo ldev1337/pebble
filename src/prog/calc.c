@@ -19,11 +19,11 @@ static long term(void){
 }
 static long expr(void){ long v = term(); for (;;) { ws(); char o = *p; if (o != '+' && o != '-') return v; p++; long r = term(); v = o == '+' ? v + r : v - r; } }
 int main(int argc, char **argv){
-    if (argc < 2) { puts("usage: calc \"(1+2)*0x10 - 7 % 4\"\n"); return 1; }
+    if (argc < 2) { die(1,"usage: calc \"(1+2)*0x10 - 7 % 4\"\n"); return 1; }
     char buf[128]; int n = 0;
     for (int i = 1; i < argc; i++) for (const char *s = argv[i]; *s && n < 126; s++) buf[n++] = *s;
     buf[n] = 0; p = buf; long v = expr(); ws();
-    if (bad == 2) { puts("calc: division by zero\n"); return 1; }
-    if (bad || *p) { puts("calc: syntax error\n"); return 2; }
+    if (bad == 2) { die(1,"calc: division by zero\n"); return 1; }
+    if (bad || *p) { die(2,"calc: syntax error\n"); return 2; }
     printf("%ld (0x%lx)\n", v, v); return 0;
 }
