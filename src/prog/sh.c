@@ -163,9 +163,9 @@ static char *capture(struct shell *sh, const char *text, usize len) {
   int save = fd_save(1); if (save < 0 || dup2(fd, 1) < 0) {
     if (save >= 0) fd_restore(save, 1); close(fd); unlink(path); free(t); return 0;
   } close(fd); int inc = 0; sh->status = run_text(sh, t, &inc);
-  fd_restore(save, 1); fd = open(path, O_RDONLY); free(t);
-  if (fd < 0) { unlink(path); return dupn("", 0); } char *r = readfd(fd, 0);
-  close(fd); unlink(path); if (!r) return 0; usize n = strlen(r); while (n && r[n - 1] == '\n') n--; r[n] = 0; return r;
+  fd_restore(save, 1); fd = open(path, O_RDONLY);
+  if (fd < 0) { unlink(path); free(t); return dupn("", 0); } char *r = readfd(fd, 0);
+  close(fd); unlink(path); free(t); if (!r) return 0; usize n = strlen(r); while (n && r[n - 1] == '\n') n--; r[n] = 0; return r;
 }
 static const char *special_var(struct shell *sh, char c, char *buf) {
   if (c == '?') {
@@ -718,9 +718,11 @@ static int run_compound_inline(struct shell *sh, struct node *c, struct prog *pg
   } else if (c->type == N_GROUP) st = run_node(sh, c->a, pg); fds_pop(&io, save); return st;
 }
 static int run_simple_inline(struct shell *sh, struct node *c, struct prog *pg, int bg, const char *text) {
-  struct vec av = {0}; int ns = 0, st = 0; struct saved *sv = assign_temp(sh, c->assign, &ns);
-  if (c->assign && !c->words && !c->redirs) {
-    assign_restore(sh, sv, ns, 1); return 0;
+  struct vec av = {0}; int ns = 0, st = 0, pure = c->assign && !c->words && !c->redirs, cap = pure ? sh->cap_id : 0;
+  struct saved *sv = assign_temp(sh, c->assign, &ns);
+  if (pure) {
+    st = sh->cap_id != cap ? sh->status : 0;
+    assign_restore(sh, sv, ns, 1); return st;
   } expand_cmd(sh, c, &av); struct iov io = {{0}}; if (apply_redirs(sh, c->redirs, &io)) {
     st = 1; goto done;
   } if (!av.n) goto done; const struct builtin *b = find_builtin(av.v[0]); if (b && (b->inl || !b->fn) && !bg) {

@@ -107,3 +107,7 @@ tools/mkimage.c   rootfs/   tests/   build/
 `make test` runs the real scheduler (asm context switch), pipes, spawn/wait, PIE loader, SlabFS reads **and writes** (including a second "boot" that reads back
 earlier writes), VFS, procfs, terminal emulator + 3-pane layout, parser, shell, editor (injected keys), Tetris (VGA screen dump) and the benchmark in a normal process
 (ATA = a file, VGA = a buffer). Bootloader encodings, ISR frame layout and image layout were disassembled/checked.
+
+## Fun Facts
+* **Full tree:** Linux is ~6,000× larger than Pebble (`5,163` LOC including userland programs).
+* **Kernel-only:** Linux is ~12,700× larger than Pebble (`2,435` LOC excluding `src/prog`).

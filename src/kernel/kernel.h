@@ -10,6 +10,7 @@
 #define NFD   16
 #define STACK_MIN  (4 * 1024)    /* floor for user stacks; programs may ask for more via PT_GNU_STACK */
 #define STACK_KERN (32 * 1024)
+#define NT 7 /* How many terminal (TTY) */
 
 u64  irq_save(void);
 void irq_restore(u64 flags);
@@ -68,7 +69,6 @@ extern u64 irq_count, tick_count;
 /* term.c: 3 virtual terminals, ANSI subset, horizontal split (1..3 panes) */
 void term_init(void);
 void term_write(int t, const char *b, usize n);
-void term_layout(int n);
 void term_size(int t, int *w, int *h);
 void term_push(int t, int key);
 int  term_pop(int t, int block);                /* raw key, -1 if !block and empty */

@@ -6,4 +6,6 @@ static int duration(const char *s,unsigned long *ms){
     if(sec>(~0UL-frac)/1000)return 0;unsigned long v=sec*1000+frac;if(v>~0UL/mul)return 0;*ms=v*mul;return 1;
 }
 int main(int argc,char **argv){int i=1;if(i<argc&&!strcmp(argv[i],"--"))i++;if(i==argc)return die(2,"usage: sleep seconds[.frac][smhd] ...\n");unsigned long total=0;
-    for(;i<argc;i++){unsigned long v;if(!duration(argv[i],&v)||v>~0UL-total)return die(2,"sleep: invalid time interval\n");total+=v;}if(total>(~(u64)0)/1000000ULL)return die(2,"sleep: interval out of range\n");if(total)nanosleep(MSEC(total),0);return 0;}
+    for(;i<argc;i++){unsigned long v;if(!duration(argv[i],&v)||v>~0UL-total)return die(2,"sleep: invalid time interval\n");total+=v;}if(total>(~(u64)0)/1000000ULL)return die(2,"sleep: interval out of range\n");if(total)nanosleep(MSEC(total),0);
+    return 0;
+}

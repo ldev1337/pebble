@@ -20,12 +20,15 @@ static int cmp(const char *a, const char *b) {
     return orev ? -r : r;
 }
 static void shellsort(char **a, int n) {
-    static const int ciura[] = {1, 4, 10, 23, 57, 132, 301, 701};
-    int gaps[32], ng = 0, g = 701;
-    for (int i = 0; i < 8 && ciura[i] < n; i++) gaps[ng++] = ciura[i];
-    while ((g = (g * 9) >> 2) < n && ng < 32) gaps[ng++] = g;
+    static const int ciura[] = {
+        1, 4, 10, 23, 57, 132, 301, 701, 1750, 3937, 8858, 19930, 44842,
+        100894, 227011, 510774, 1149241, 2585792, 5818032, 13090572,
+        29453787, 66271020, 149109795, 335497038, 754868335, 1698453753
+    };
+    int ng = 0;
+    while (ng < 26 && ciura[ng] < n) ng++;
     while (ng--) {
-        g = gaps[ng];
+        int g = ciura[ng];
         for (int i = g; i < n; i++) {
             char *t = a[i]; int j = i;
             for (; j >= g && cmp(a[j - g], t) > 0; j -= g) a[j] = a[j - g];

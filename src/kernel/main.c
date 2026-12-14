@@ -25,8 +25,7 @@ void kmain(void){
     interrupts_disable();
     thread_create(kbench, 0);
     schedule();
-    for (int t = 0; t < 3; t++) spawn_shell(t);
-    term_layout(1);
+    spawn_shell(0);
     interrupts_enable();
     for (;;) arch_idle();
 }
