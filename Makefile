@@ -80,12 +80,16 @@ $(B) $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/pla
 	mkdir -p $@
 
 run: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 32M -smp 1 $(KVMFLAGS) -serial stdio
+	$(QEMU) -drive file=$<,format=raw,if=ide -m 64M -smp 1 $(KVMFLAGS) -serial stdio
 run-nox: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 32M -smp 1 $(KVMFLAGS) -nographic
+	$(QEMU) -drive file=$<,format=raw,if=ide -m 64M -smp 1 $(KVMFLAGS) -display curses
+run-1m: $(B)/pebble.img
+	$(QEMU) -drive file=$<,format=raw,if=ide -m 1M -smp 1 $(KVMFLAGS) -serial stdio
+run-1m-nox: $(B)/pebble.img
+	$(QEMU) -drive file=$<,format=raw,if=ide -m 1M -smp 1 $(KVMFLAGS) -display curses
 clean:
 	rm -rf $(B)
-.PHONY: all run run-nox clean
+.PHONY: all run run-nox run-1m run-1m-nox clean
 
 # Host-side tests: the real scheduler/pipes/ELF loader/SlabFS/shell run in a process (no QEMU needed)
 $(B)/host_test: tests/host_test.c tests/rename.h $(wildcard src/kernel/*.c src/kernel/*.h src/arch/$(ARCH)/* src/arch/$(ARCH)/lib/*.c src/platform/$(PLATFORM)/*)

@@ -2,15 +2,9 @@
 #include "parser.h"
 
 static struct fobj stdio_fds[3] = {{0, 1, 0}, {1, 1, 0}, {2, 1, 0}};
-struct job {
-  int id, pgid, pids[8], npids; char *text; struct prog *pg;
-};
-struct prog {
-  struct arena ar; int refs;
-};
-struct kv {
-  char *k, *v; u8 alias;
-};
+struct job  {int id, pgid, pids[8], npids; char *text; struct prog *pg; };
+struct prog {struct arena ar; int refs; };
+struct kv   {char *k, *v; u8 alias; };
 struct shell {
   int term, status, depth, next_job, argc, cap_id, hist_n, kv_n, kv_cap;
   char cwd[128], curtext[48]; char **argv; struct kv *kv; char *hist[16]; struct job jobs[8];
@@ -60,9 +54,7 @@ static const char *alias_get(struct shell *sh, const char *k) {
 }
 
 /* ---------------- dynamic vectors / buffers ---------------- */
-struct vec {
-  char **v; int n, cap;
-};
+struct vec {char **v; int n, cap; };
 static void vpush(struct vec *v, char *s) {
   if (v->n + 2 > v->cap) {
     v->cap = v->cap ? v->cap * 2 : 8; v->v = realloc(v->v, v->cap * sizeof(char *));
@@ -72,15 +64,15 @@ static void vfree(struct vec *v) {
   for (int i = 0; i < v->n; i++) free(v->v[i]); free(v->v); *v = (struct vec){0};
 }
 static void sort_strs(char **v, int n) {
-  for (int i = 1; i < n; i++) {
-    char *k = v[i]; int j = i - 1; while (j >= 0 && strcmp(v[j], k) > 0) {
-      v[j + 1] = v[j]; j--;
-    } v[j + 1] = k;
+  for (int i = n / 2, r = n; r > 1;) {
+    char *k = i ? v[--i] : v[--r]; if (!i) v[r] = v[0];
+    int p = i, c; while ((c = 2 * p + 1) < r) {
+      if (c + 1 < r && strcmp(v[c + 1], v[c]) > 0) c++;
+      if (strcmp(k, v[c]) >= 0) break; v[p] = v[c]; p = c;
+    } v[p] = k;
   }
 }
-struct eb {
-  char *s; u8 *f; int n, cap;
-};
+struct eb {char *s; u8 *f; int n, cap; };
 static void eb_put(struct eb *e, char c, u8 f) {
   if (e->n + 1 >= e->cap) {
     e->cap = e->cap ? e->cap * 2 : 64; e->s = realloc(e->s, e->cap); e->f = realloc(e->f, e->cap);
@@ -840,8 +832,8 @@ static void refresh(struct shell *sh, const char *buf, int len, int oldcur, int 
   trep(sh, '\b', oldcur); tw(sh, buf, len); trep(sh, ' ', erase); trep(sh, '\b', len + erase - cur);
 }
 static void show_prompt(struct shell *sh) {
-  const char *c = sh->status ? "91" : "92"; out(sh, "\x1b["); out(sh, c); out(sh, "m[pebble\x1b[0m \x1b[96m"); out(sh, sh->cwd);
-  out(sh, "\x1b["); out(sh, c); out(sh, "m]\x1b[93m $ \x1b[0m");
+  out(sh, "\x1b[96m"); out(sh, sh->cwd);
+  out(sh, sh->status ? " \x1b[91m$ \x1b[0m" : " \x1b[92m$ \x1b[0m");
 }
 static void hist_add(struct shell *sh, const char *l) {
   if (!*l || (sh->hist_n && !strcmp(sh->hist[(sh->hist_n - 1) % 16], l))) return;

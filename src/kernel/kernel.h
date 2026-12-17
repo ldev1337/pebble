@@ -6,7 +6,7 @@
 #include <pebble/kapi.h>
 
 /* heap capacity for stacks, process images, and buffers */
-#define HEAP_SIZE   (60UL << 20)
+#define HEAP_SIZE (X86_HEAP_END - X86_HEAP_BASE)
 #define NFD   16
 #define STACK_MIN  (4 * 1024)    /* floor for user stacks; programs may ask for more via PT_GNU_STACK */
 #define STACK_KERN (32 * 1024)
