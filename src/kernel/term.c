@@ -103,7 +103,7 @@ void term_write(int ti, const char *b, usize n){
     if ((unsigned)ti >= NT) return;
     struct term *t = &T[ti]; t->sh = 1;
     for (usize i = 0; i < n; i++) putc_t(t, (u8)b[i]);
-    if (ti == focus) { console_write(b, n); hwcursor(); }
+    if (ti == focus) { hwcursor(); }
 }
 void term_size(int ti, int *w, int *h){ (void)ti; *w = COLS; *h = VROWS; }
 void term_set_fg(int ti, int pgid){ if ((unsigned)ti < NT) T[ti].fg_pgid = pgid; }
@@ -175,11 +175,11 @@ void input_key(int key){
     term_push(focus, key);
 }
 void term_panic(const char *s){
+    console_write(s, strlen(s));
     int row = 0, col = 0;
     for (int i = 0; i < COLS * ROWS; i++) console_cell(i, 0x4F00 | ' ');
     for (; *s && row < ROWS; s++) {
         if (*s == '\n' || col >= COLS) { row++; col = 0; if (*s == '\n') continue; }
         console_cell(row * COLS + col++, 0x4F00 | (u8)*s);
     }
-    console_write("\nPANIC\n", 7);
 }

@@ -23,7 +23,7 @@ void kmain(void){
     klog("vfs: / slabfs(rw)  /tmp ramfs  /proc procfs\n");
     input_init();
     interrupts_disable();
-    thread_create(kbench, 0);
+    //thread_create(kbench, 0);
     schedule();
     spawn_shell(0);
     interrupts_enable();

@@ -83,10 +83,6 @@ run: $(B)/pebble.img
 	$(QEMU) -drive file=$<,format=raw,if=ide -m 64M -smp 1 $(KVMFLAGS) -serial stdio
 run-nox: $(B)/pebble.img
 	$(QEMU) -drive file=$<,format=raw,if=ide -m 64M -smp 1 $(KVMFLAGS) -display curses
-run-1m: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 1M -smp 1 $(KVMFLAGS) -serial stdio
-run-1m-nox: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 1M -smp 1 $(KVMFLAGS) -display curses
 clean:
 	rm -rf $(B)
 .PHONY: all run run-nox run-1m run-1m-nox clean

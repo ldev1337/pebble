@@ -6,8 +6,8 @@ A compact, preemptive x86_64 operating system built from scratch with zero exter
 
 ## Highlights & Scale
 
-- **Minimal Footprint:** 5,000+ total lines of code (~2,435 kernel-only), making the Linux source tree roughly 6,000× larger overall and 12,700× larger than the core kernel.
-- **Ultra-Low Memory Requirement:** Boots and runs up to **7 concurrent interactive shells** in as little as **1 MiB of total RAM** (`-m 1M` in QEMU), using ~132 KiB of heap at idle while dynamically scaling up when more memory is installed.
+- **Minimal Footprint:** 5,000+ total lines of code (~1,600 kernel-only), making the Linux source tree roughly 6,000× larger overall and 21,000× larger than the core kernel.
+- **Ultra-Low Memory Requirement:** Boots and runs up to **7 concurrent interactive shells** in as little as **5 MiB of total RAM** (`-m 5M` in QEMU), using ~140 KiB of heap at idle while dynamically scaling up when more memory is installed.
 - **Lockless Kernel:** Runs single-core with a 100 Hz timer; kernel space executes with interrupts disabled (`IF=0`), avoiding lock overhead while preempting user tasks.
 - **Dynamic Userland:** Loads relocatable ELF64 binaries (`ET_DYN`) via a direct function-table interface rather than traditional software interrupts.
 - **Custom Storage:** Uses a flat, log-structured disk format with an in-memory FNV-1a hash table for single-read contiguous file access.
@@ -44,7 +44,7 @@ source /home/tests/run.sh  # Test the shell engine
 
 ## System Architecture
 
-- **Memory Map:** Identity-maps the first 1 GiB using 2 MiB pages. The kernel sits at `0x10000` with a 4 KiB boot stack, while the dynamic heap (task stacks, ELF images, and buffers) begins immediately after `__kernel_end`—allowing Pebble to run entirely inside conventional low memory under **1 MiB** (`-m 1M`) or expand dynamically when more RAM is available.
+- **Memory Map:** Identity-maps the first 1 GiB using 2 MiB pages. The kernel sits at `0x10000` with a 4 KiB boot stack, while the dynamic heap (task stacks, ELF images, and buffers).
 - **Execution Model:** All code runs in ring 0 within a shared address space. User faults dump CPU registers to `/proc/crash` and terminate only the offending process, whereas kernel faults trigger a full panic.
 - **Filesystem Layout:** Disk sectors hold a two-stage bootloader, superblock, kernel image, a 512-entry name table, and 4 KiB-aligned file extents. Writes append to the log head and update metadata atomically; `/tmp` is RAM-backed and `/proc` generates live system metrics on read.
 - **Shell & Tooling:** A recursive-descent parser supports pipelines, background jobs, conditionals, loops, variables, and command/path tab-completion.
@@ -56,9 +56,9 @@ source /home/tests/run.sh  # Test the shell engine
 - `include/` — Kernel API definitions and filesystem structures
 - `linker/` — Linker scripts for kernel and userland ELF binaries
 - `src/boot/` — Legacy BIOS stage 1 and stage 2 assembly bootloaders
-- `src/arch/` — x86_64 entry points, context switching, CPU setup, and ELF loader
+- `src/arch/` — Entry points, context switching, CPU setup, and ELF loader
 - `src/platform/` — PC hardware drivers (ATA PIO, PS/2 input, VGA/serial console)
-- `src/kernel/` — Scheduler, heap, VFS, SlabFS, RamFS, ProcFS, and terminal emulator
+- `src/kernel/` — Scheduler, heap, VFS, SlabFS, RamFS, ProcFS, DevFS and kernel-side terminal emulator
 - `src/prog/` — Shell parser, C runtime startup, and userland utilities
 - `rootfs/` & `tools/` — Initial filesystem assets and disk image builder
 - `tests/` — Host-compiled test suite verifying kernel subsystems directly
