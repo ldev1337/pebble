@@ -83,6 +83,22 @@ run: $(B)/pebble.img
 	$(QEMU) -drive file=$<,format=raw,if=ide -m 64M -smp 1 $(KVMFLAGS) -serial stdio
 run-nox: $(B)/pebble.img
 	$(QEMU) -drive file=$<,format=raw,if=ide -m 64M -smp 1 $(KVMFLAGS) -display curses
+
+DISKS := $(B)/sata1.img $(B)/sata2.img $(B)/sata3.img $(B)/sata4.img $(B)/sata5.img $(B)/sata6.img
+$(DISKS): | $(B)
+	truncate -s 4M $@
+
+run-ahci: $(B)/pebble.img $(DISKS)
+	$(QEMU) -drive file=$<,format=raw,if=ide,index=0 \
+	  -device ich9-ahci,id=ahci0 \
+	  -drive id=sata1,file=$(word 1,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata1,bus=ahci0.0 \
+	  -drive id=sata2,file=$(word 2,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata2,bus=ahci0.1 \
+	  -drive id=sata3,file=$(word 3,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata3,bus=ahci0.2 \
+	  -drive id=sata4,file=$(word 4,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata4,bus=ahci0.3 \
+	  -drive id=sata5,file=$(word 5,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata5,bus=ahci0.4 \
+	  -drive id=sata6,file=$(word 6,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata6,bus=ahci0.5 \
+	  -m 64M -smp 1 $(KVMFLAGS) -serial stdio
+
 clean:
 	rm -rf $(B)
 .PHONY: all run run-nox run-1m run-1m-nox clean

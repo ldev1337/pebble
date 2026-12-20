@@ -41,11 +41,12 @@ int block_write(int dev, u64 lba, u32 count, const void *buf){
 }
 
 void ata_init(void);
+void ahci_init(void);
 
 int block_init(void){
     ata_init();
+    ahci_init();
     /* Future storage controllers register themselves the exact same way:
-     * ahci_init();
      * nvme_init();
      */
     return block_ndevs ? 0 : -1;
