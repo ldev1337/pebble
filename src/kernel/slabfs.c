@@ -5,13 +5,14 @@
  * One 64 KiB buffer serves as block cache AND as scratch for compact/check. */
 static struct slab_super sb; static u8 sbsec[512];
 static struct slab_ent *tab; static u32 mask, nlive;
+static int slab_dev = -1;
 
 #define CB 16                                                /* 4 KiB blocks, direct mapped */
 static struct { u32 lba, len; } cm[CB]; static u8 *cd;
 static u8 *cget(u32 blk, u32 vlen){
     u32 ix = (blk >> 3) % CB; u8 *d = cd + ix * 4096, secs = (vlen + 511) / 512;
     if (cm[ix].len && cm[ix].lba == blk && cm[ix].len >= vlen) return d;
-    if (block_read(blk, secs, d)) { cm[ix].len = 0; return 0; }
+    if (block_read(slab_dev, blk, secs, d)) { cm[ix].len = 0; return 0; }
     cm[ix].lba = blk; cm[ix].len = secs * 512; return d;
 }
 static struct { char dir[SLAB_PATH_MAX]; int idx, ok; u32 slot; } rd;   /* readdir resume point */
@@ -25,12 +26,17 @@ static void head(void){                                      /* log head = end o
     sb.free_lba = end;
 }
 int slabfs_mount(void){
-    if (block_read(SLAB_SB_LBA, 1, sbsec)) return E_IO;
-    memcpy(&sb, sbsec, sizeof sb);
-    if (sb.magic != SLAB_MAGIC) return E_INVAL;
+    slab_dev = -1;
+    for (int d = 0; d < block_ndevs; d++) {
+        if (block_devs[d].sector_size != 512) continue;
+        if (block_read(d, SLAB_SB_LBA, 1, sbsec)) continue;
+        memcpy(&sb, sbsec, sizeof sb);
+        if (sb.magic == SLAB_MAGIC) { slab_dev = d; break; }
+    }
+    if (slab_dev < 0) return E_INVAL;
     usize bytes = (usize)sb.table_slots * SLAB_ENT_SIZE;
     tab = kmalloc(bytes); cd = kmalloc(CB * 4096); if (!tab || !cd) return E_NOMEM;
-    if (block_read(sb.table_lba, (u32)(bytes / 512), tab)) return E_IO;
+    if (block_read(slab_dev, sb.table_lba, (u32)(bytes / 512), tab)) return E_IO;
     mask = sb.table_slots - 1; head();
     return 0;
 }
@@ -67,16 +73,16 @@ static long s_read(const struct vnode *v, u32 off, void *buf, usize n){
     }
     u32 lba = v->lba + off / 512, so = off % 512;            /* bulk read: straight into the caller's buffer */
     if (so) {
-        if (block_read(lba, 1, bounce)) return E_IO;
+        if (block_read(slab_dev, lba, 1, bounce)) return E_IO;
         usize c = 512 - so; if (c > n) c = n;
         memcpy(d, bounce + so, c); d += c; done += c; n -= c; lba++;
     }
     while (n >= 512) {
         usize s = n / 512; if (s > 128) s = 128;
-        if (block_read(lba, (u32)s, d)) return E_IO;
+        if (block_read(slab_dev, lba, (u32)s, d)) return E_IO;
         d += s * 512; done += s * 512; n -= s * 512; lba += (u32)s;
     }
-    if (n) { if (block_read(lba, 1, bounce)) return E_IO; memcpy(d, bounce, n); done += n; }
+    if (n) { if (block_read(slab_dev, lba, 1, bounce)) return E_IO; memcpy(d, bounce, n); done += n; }
     return (long)done;
 }
 static int is_child(const char *p, const char *dir){
@@ -108,7 +114,7 @@ static int s_readdir(struct mount *m, const char *rel, int idx, struct kdirent *
 /* ---- writing ---- */
 static int flush_slot(struct slab_ent *e){
     u32 sec = (u32)((usize)((u8 *)e - (u8 *)tab) >> 9);
-    return block_write(sb.table_lba + sec, 1, (u8 *)tab + ((usize)sec << 9)) ? E_IO : 0;
+    return block_write(slab_dev, sb.table_lba + sec, 1, (u8 *)tab + ((usize)sec << 9)) ? E_IO : 0;
 }
 static int parent_ok(const char *rel){
     char par[SLAB_PATH_MAX]; strlcpy(par, rel, sizeof par);
@@ -142,7 +148,7 @@ long slabfs_compact(void){
             if (cur < src && cur + e->sectors <= src) {
                 for (u32 s = 0; s < e->sectors && !rc; s += 128) {
                     u32 c = e->sectors - s; if (c > 128) c = 128;
-                    if (block_read(src + s, c, cd) || block_write(cur + s, c, cd)) rc = E_IO;
+                    if (block_read(slab_dev, src + s, c, cd) || block_write(slab_dev, cur + s, c, cd)) rc = E_IO;
                 }
                 if (rc) break;
                 e->lba = cur;
@@ -172,8 +178,8 @@ static int s_commit(struct mount *m, const char *rel, const void *buf, u32 n){
         }
         memset(cm, 0, sizeof cm);
         u32 full = n / 512;
-        if (full && block_write(lba, full, buf)) return E_IO;
-        if (n % 512) { u8 t[512]; memset(t, 0, 512); memcpy(t, (const u8 *)buf + full * 512, n % 512); if (block_write(lba + full, 1, t)) return E_IO; }
+        if (full && block_write(slab_dev, lba, full, buf)) return E_IO;
+        if (n % 512) { u8 t[512]; memset(t, 0, 512); memcpy(t, (const u8 *)buf + full * 512, n % 512); if (block_write(slab_dev, lba + full, 1, t)) return E_IO; }
         sb.free_lba = lba + sectors;                         /* RAM only: derived again at mount */
     }
     int existed = e->used == 1;

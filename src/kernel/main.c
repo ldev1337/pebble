@@ -17,13 +17,14 @@ void kmain(void){
     io_init();
     klog("Pebble 0.2\n");
     if (block_init()) { klog("storage: no device found\n"); panic("no disk"); }
-    klog("storage: %s, %u sectors\n", block_model, block_sectors);
+    for (int i = 0; i < block_ndevs; i++)
+        klog("storage: disk%d: %s, %u sectors\n", i, block_devs[i].model, (u32)block_devs[i].sectors);
     int r = vfs_init();
     if (r) { klog("vfs: SlabFS mount failed (%s)\n", kstrerror(r)); panic("mount failed"); }
     klog("vfs: / slabfs(rw)  /tmp ramfs  /proc procfs\n");
     input_init();
     interrupts_disable();
-    //thread_create(kbench, 0);
+    /* thread_create(kbench, 0); */
     schedule();
     spawn_shell(0);
     interrupts_enable();

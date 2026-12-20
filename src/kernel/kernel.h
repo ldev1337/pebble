@@ -79,11 +79,22 @@ void mux_tick(void);
 void term_panic(const char *s);
 
 /* block device */
+struct block_ops {
+    int (*read)(void *ctx, u64 lba, u32 count, void *buf);
+    int (*write)(void *ctx, u64 lba, u32 count, const void *buf);
+};
+struct block_dev {
+    char model[41];
+    u64 sectors; u32 sector_size;
+    const struct block_ops *ops;
+    void *ctx;
+};
+extern struct block_dev *block_devs;
+extern int block_ndevs;
+int  block_register(const char *model, u64 sectors, u32 sector_size, const struct block_ops *ops, void *ctx);
 int  block_init(void);
-int  block_read(u32 lba, u32 count, void *buf);
-int  block_write(u32 lba, u32 count, const void *buf);
-extern char block_model[41];
-extern u32  block_sectors;
+int  block_read(int dev, u64 lba, u32 count, void *buf);
+int  block_write(int dev, u64 lba, u32 count, const void *buf);
 
 /* vfs */
 struct mount; struct vnode; struct fobj;
