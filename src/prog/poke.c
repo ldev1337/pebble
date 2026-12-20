@@ -5,13 +5,24 @@ int main(int argc, char **argv) {
     int w = 1, has_w = 0, verb = 0, i = 1;
 
     while (i < argc && argv[i][0] == '-' && argv[i][1]) {
-        if (!strcmp(argv[i], "--")) { i++; break; }
+        if (!strcmp(argv[i], "--")) {
+            i++;
+            break;
+        }
         for (char *p = argv[i++] + 1; *p; p++) {
-            if (*p == 'b') { w = 1; has_w = 1; }
-            else if (*p == 'h') { w = 2; has_w = 1; }
-            else if (*p == 'w') { w = 4; has_w = 1; }
-            else if (*p == 'q') { w = 8; has_w = 1; }
-            else if (*p == 'v') verb = 1;
+            if (*p == 'b') {
+                w = 1;
+                has_w = 1;
+            } else if (*p == 'h') {
+                w = 2;
+                has_w = 1;
+            } else if (*p == 'w') {
+                w = 4;
+                has_w = 1;
+            } else if (*p == 'q') {
+                w = 8;
+                has_w = 1;
+            } else if (*p == 'v') verb = 1;
             else if (*p == 'n') {
                 const char *arg = p[1] ? p + 1 : (i < argc ? argv[i++] : 0);
                 if (!parse_num(arg, 10, 1, 1, &cnt) || !cnt) return die(2, "poke: invalid count\n");
@@ -21,12 +32,9 @@ int main(int argc, char **argv) {
     }
 
     int rem = argc - i;
-    if (rem < 2 || rem > (has_w ? 2 : 3))
-        return die(2, "usage: poke [-bhwqv] [-n count] addr value [1|2|4|8]\n");
-    if (!parse_ulong(argv[i], 16, &a))
-        return die(2, "poke: invalid address\n");
-    if (!parse_ulong(argv[i + 1], 16, &v))
-        return die(2, "poke: invalid value\n");
+    if (rem < 2 || rem > (has_w ? 2 : 3)) return die(2, "usage: poke [-bhwqv] [-n count] addr value [1|2|4|8]\n");
+    if (!parse_ulong(argv[i], 16, &a)) return die(2, "poke: invalid address\n");
+    if (!parse_ulong(argv[i + 1], 16, &v)) return die(2, "poke: invalid value\n");
     if (rem == 3) {
         unsigned long sz = 0;
         if (!parse_ulong(argv[i + 2], 10, &sz) || (sz != 1 && sz != 2 && sz != 4 && sz != 8))
@@ -36,14 +44,11 @@ int main(int argc, char **argv) {
 
     if ((w == 1 && v > 0xffUL) || (w == 2 && v > 0xffffUL) || (w == 4 && v > 0xffffffffUL))
         return die(2, "poke: value out of range\n");
-    if (w > 1 && (a & (unsigned long)(w - 1)))
-        return die(2, "poke: unaligned address\n");
-    if (cnt > 0x40000000UL / (unsigned long)w)
-        return die(1, "poke: address outside identity-mapped 1 GiB\n");
+    if (w > 1 && (a & (unsigned long)(w - 1))) return die(2, "poke: unaligned address\n");
+    if (cnt > 0x40000000UL / (unsigned long)w) return die(1, "poke: address outside identity-mapped 1 GiB\n");
 
     unsigned long bytes = cnt * (unsigned long)w;
-    if (a >= 0x40000000UL || bytes > 0x40000000UL - a)
-        return die(1, "poke: address outside identity-mapped 1 GiB\n");
+    if (a >= 0x40000000UL || bytes > 0x40000000UL - a) return die(1, "poke: address outside identity-mapped 1 GiB\n");
 
     int mismatch = 0;
     for (unsigned long o = 0; o < bytes; o += (unsigned long)w) {

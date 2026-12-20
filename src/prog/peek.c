@@ -26,7 +26,10 @@ int main(int argc, char **argv) {
     int w = 1, verb = 0, has_n = 0, i = 1;
 
     while (i < argc && argv[i][0] == '-' && argv[i][1]) {
-        if (!strcmp(argv[i], "--")) { i++; break; }
+        if (!strcmp(argv[i], "--")) {
+            i++;
+            break;
+        }
         for (char *p = argv[i++] + 1; *p; p++) {
             if (*p == 'C') w = 1;
             else if (*p == 'b') w = 1;
@@ -44,16 +47,12 @@ int main(int argc, char **argv) {
     }
 
     int rem = argc - i;
-    if (rem < 1 || rem > (has_n ? 1 : 2))
-        return die(2, "usage: peek [-Cbhwqv] [-n len] addr [len]\n");
-    if (!parse_ulong(argv[i], 16, &a))
-        return die(2, "peek: invalid address\n");
-    if (rem == 2 && !parse_num(argv[i + 1], 10, 1, 1, &n))
-        return die(2, "peek: invalid length\n");
+    if (rem < 1 || rem > (has_n ? 1 : 2)) return die(2, "usage: peek [-Cbhwqv] [-n len] addr [len]\n");
+    if (!parse_ulong(argv[i], 16, &a)) return die(2, "peek: invalid address\n");
+    if (rem == 2 && !parse_num(argv[i + 1], 10, 1, 1, &n)) return die(2, "peek: invalid length\n");
     if (w > 1 && ((a & (unsigned long)(w - 1)) || (n & (unsigned long)(w - 1))))
         return die(2, "peek: unaligned address or length\n");
-    if (a >= 0x40000000UL || n > 0x40000000UL - a)
-        return die(1, "peek: address outside identity-mapped 1 GiB\n");
+    if (a >= 0x40000000UL || n > 0x40000000UL - a) return die(1, "peek: address outside identity-mapped 1 GiB\n");
 
     unsigned char row[16], prev[16];
     int has_prev = 0, star = 0;
@@ -67,10 +66,16 @@ int main(int argc, char **argv) {
             else *(unsigned long *)(row + j) = *(volatile unsigned long *)p;
         }
         if (!verb && m == 16 && has_prev && !memcmp(row, prev, 16)) {
-            if (!star) { printf("*\n"); star = 1; }
+            if (!star) {
+                printf("*\n");
+                star = 1;
+            }
         } else {
             dump(a + o, row, m, w);
-            if (m == 16) { memcpy(prev, row, 16); has_prev = 1; }
+            if (m == 16) {
+                memcpy(prev, row, 16);
+                has_prev = 1;
+            }
             star = 0;
         }
     }

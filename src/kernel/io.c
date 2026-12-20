@@ -1,120 +1,238 @@
 #include "kernel.h"
 /* File objects shared by fd tables: tty, file, pipe, memory buffer (also the write-back buffer for
- * files saved to SlabFS), null. Reference counted; pipes track reader/writer counts for EOF/EPIPE. */
-struct pipe { u8 buf[4096]; unsigned r, w, n; int readers, writers; };
+ * files saved to SlabFS), null. Reference counted; pipes track reader/writer counts for EOF/EPIPE.
+ */
+struct pipe {
+    u8 buf[4096];
+    unsigned r, w, n;
+    int readers, writers;
+};
 #define NFO 96
 static struct fobj pool[NFO];
 
-struct fobj *fo_new(int type){
-    for (int i = 0; i < NFO; i++) if (!pool[i].ref) { memset(&pool[i], 0, sizeof pool[i]); pool[i].type = type; pool[i].ref = 1; return &pool[i]; }
+struct fobj *fo_new(int type) {
+    for (int i = 0; i < NFO; i++)
+        if (!pool[i].ref) {
+            memset(&pool[i], 0, sizeof pool[i]);
+            pool[i].type = type;
+            pool[i].ref = 1;
+            return &pool[i];
+        }
     return 0;
 }
-struct fobj *fo_ref(struct fobj *f){ f->ref++; return f; }
-static int fo_commit(struct fobj *f){                 /* write a SlabFS buffer back; once only */
-    if (!f->commit) return 0;
-    int r = vfs_commit(f->commit, f->buf, f->size);
-    if (r) klog("save %s: %s\n", f->commit, kstrerror(r));
-    kfree(f->commit); f->commit = 0; return r;
+struct fobj *fo_ref(struct fobj *f) {
+    f->ref++;
+    return f;
 }
-void fo_put(struct fobj *f){
+static int fo_commit(struct fobj *f) { /* write a SlabFS buffer back; once only */
+    if (!f->commit) return 0;
+    int r = vfs_commit(f->vn.mnt, f->commit, f->buf, f->size);
+    if (r) klog("save %s: %s\n", f->commit, kstrerror(r));
+    kfree(f->commit);
+    f->commit = 0;
+    return r;
+}
+void fo_put(struct fobj *f) {
     if (!f || --f->ref > 0) return;
     switch (f->type) {
-    case F_PIPE_R: case F_PIPE_W:
-        if (f->type == F_PIPE_R) f->pipe->readers--; else f->pipe->writers--;
+    case F_PIPE_R:
+    case F_PIPE_W:
+        if (f->type == F_PIPE_R) f->pipe->readers--;
+        else f->pipe->writers--;
         wake(f->pipe);
         if (!f->pipe->readers && !f->pipe->writers) kfree(f->pipe);
         break;
-    case F_MEM: fo_commit(f); kfree(f->buf); break;
+    case F_MEM:
+        fo_commit(f);
+        kfree(f->buf);
+        break;
     }
-    f->ref = 0; f->type = F_NONE;
+    f->ref = 0;
+    f->type = F_NONE;
 }
-long fo_read(struct fobj *f, void *buf, usize n){
+long fo_read(struct fobj *f, void *buf, usize n) {
     switch (f->type) {
     case F_TTY: return term_cooked_read(f->term, buf, n);
     case F_FILE: {
         if (f->vn.type == KT_DIR) return E_ISDIR;
-        long r = vfs_pread(&f->vn, f->pos, buf, n); if (r > 0) f->pos += (u32)r; return r; }
-    case F_MEM: { if (f->pos >= f->size) return 0; if (n > f->size - f->pos) n = f->size - f->pos;
-        memcpy(buf, f->buf + f->pos, n); f->pos += (u32)n; return (long)n; }
+        long r = vfs_pread(&f->vn, f->pos, buf, n);
+        if (r > 0) f->pos += (u32)r;
+        return r;
+    }
+    case F_MEM: {
+        if (f->pos >= f->size) return 0;
+        if (n > f->size - f->pos) n = f->size - f->pos;
+        memcpy(buf, f->buf + f->pos, n);
+        f->pos += (u32)n;
+        return (long)n;
+    }
     case F_PIPE_R: {
         struct pipe *p = f->pipe;
-        while (!p->n) { if (!p->writers) return 0; block_on(p); }
+        while (!p->n) {
+            if (!p->writers) return 0;
+            block_on(p);
+        }
         usize c = n < p->n ? n : p->n;
         usize first = 4096 - p->r;
-        if (first >= c) memcpy(buf, p->buf + p->r, c); 
-        else { memcpy(buf, p->buf + p->r, first);
-               memcpy((u8 *)buf + first, p->buf, c - first);}
-        p->r = (p->r + (unsigned)c) & 4095; p->n -= (unsigned)c;
+        if (first >= c) memcpy(buf, p->buf + p->r, c);
+        else {
+            memcpy(buf, p->buf + p->r, first);
+            memcpy((u8 *)buf + first, p->buf, c - first);
+        }
+        p->r = (p->r + (unsigned)c) & 4095;
+        p->n -= (unsigned)c;
         wake(p);
-        return (long)c; }
+        return (long)c;
+    }
     }
     return E_BADF;
 }
-long fo_write(struct fobj *f, const void *buf, usize n){
+long fo_write(struct fobj *f, const void *buf, usize n) {
     switch (f->type) {
     case F_TTY: term_write(f->term, buf, n); return (long)n;
     case F_FILE: {
         if (!f->vn.mnt->ops->write) return E_ROFS;
-        long r = f->vn.mnt->ops->write(&f->vn, f->pos, buf, n); if (r > 0) f->pos += (u32)r; return r; }
+        long r = f->vn.mnt->ops->write(&f->vn, f->pos, buf, n);
+        if (r > 0) f->pos += (u32)r;
+        return r;
+    }
     case F_MEM: {
         if (!(f->flags & O_WRONLY)) return E_ROFS;
-        if (f->size + n + 1 > f->cap) { u32 nc = f->cap ? f->cap : 256; while (nc < f->size + n + 1) nc *= 2;
-            u8 *nb = krealloc(f->buf, nc); if (!nb) return E_NOMEM; f->buf = nb; f->cap = nc; }
-        memcpy(f->buf + f->size, buf, n); f->size += (u32)n; f->buf[f->size] = 0; return (long)n; }
+        if (f->size + n + 1 > f->cap) {
+            u32 nc = f->cap ? f->cap : 256;
+            while (nc < f->size + n + 1) nc *= 2;
+            u8 *nb = krealloc(f->buf, nc);
+            if (!nb) return E_NOMEM;
+            f->buf = nb;
+            f->cap = nc;
+        }
+        memcpy(f->buf + f->size, buf, n);
+        f->size += (u32)n;
+        f->buf[f->size] = 0;
+        return (long)n;
+    }
     case F_PIPE_W: {
-        struct pipe *p = f->pipe; const u8 *s = buf; usize c = 0;
+        struct pipe *p = f->pipe;
+        const u8 *s = buf;
+        usize c = 0;
         while (c < n) {
-            while (p->n == 4096) { if (!p->readers) return E_PIPE; block_on(p); }
+            while (p->n == 4096) {
+                if (!p->readers) return E_PIPE;
+                block_on(p);
+            }
             if (!p->readers) return E_PIPE;
             usize chunk = n - c, avail = 4096 - p->n;
             if (chunk > avail) chunk = avail;
             usize first = 4096 - p->w;
             if (first >= chunk) memcpy(p->buf + p->w, s + c, chunk);
-            else { memcpy(p->buf + p->w, s + c, first);
-                   memcpy(p->buf, s + c + first, chunk - first);}
-            p->w = (p->w + (unsigned)chunk) & 4095; p->n += (unsigned)chunk;
+            else {
+                memcpy(p->buf + p->w, s + c, first);
+                memcpy(p->buf, s + c + first, chunk - first);
+            }
+            p->w = (p->w + (unsigned)chunk) & 4095;
+            p->n += (unsigned)chunk;
             c += chunk;
             wake(p);
         }
-        return (long)c; }
+        return (long)c;
+    }
     }
     return E_BADF;
 }
-int fo_slab_busy(void){
-    for (int i = 0; i < NFO; i++) if (pool[i].ref && pool[i].type == F_FILE && pool[i].vn.mnt && pool[i].vn.mnt->ops == &slab_ops) return 1;
+int fo_mount_busy(const struct mount *m) {
+    for (int i = 0; i < NFO; i++)
+        if (pool[i].ref && pool[i].vn.mnt == m && (pool[i].type == F_FILE || pool[i].type == F_MEM)) return 1;
     return 0;
 }
-int fd_install(struct proc *p, struct fobj *f){
-    for (int i = 0; i < NFD; i++) if (!p->fd[i]) { p->fd[i] = f; return i; }
-    fo_put(f); return E_NFILE;
+int fo_slab_busy(const struct mount *m) {
+    for (int i = 0; i < NFO; i++)
+        if (pool[i].ref && pool[i].type == F_FILE && pool[i].vn.mnt == m) return 1;
+    return 0;
 }
-static struct fobj *fdget(int fd){ return (fd < 0 || fd >= NFD) ? 0 : cur->proc->fd[fd]; }
-long io_read(int fd, void *buf, usize n){ struct fobj *f = fdget(fd); return f ? fo_read(f, buf, n) : E_BADF; }
-long io_write(int fd, const void *buf, usize n){ struct fobj *f = fdget(fd); return f ? fo_write(f, buf, n) : E_BADF; }
-int io_open(const char *abs, int flags){
-    struct fobj *f; int r = vfs_open(abs, flags, &f); if (r) return r;
+int fd_install(struct proc *p, struct fobj *f) {
+    for (int i = 0; i < NFD; i++)
+        if (!p->fd[i]) {
+            p->fd[i] = f;
+            return i;
+        }
+    fo_put(f);
+    return E_NFILE;
+}
+static struct fobj *fdget(int fd) { return (fd < 0 || fd >= NFD) ? 0 : cur->proc->fd[fd]; }
+long io_read(int fd, void *buf, usize n) {
+    struct fobj *f = fdget(fd);
+    return f ? fo_read(f, buf, n) : E_BADF;
+}
+long io_write(int fd, const void *buf, usize n) {
+    struct fobj *f = fdget(fd);
+    return f ? fo_write(f, buf, n) : E_BADF;
+}
+int io_open(const char *abs, int flags) {
+    struct fobj *f;
+    int r = vfs_open(abs, flags, &f);
+    if (r) return r;
     return fd_install(cur->proc, f);
 }
-int io_close(int fd){
-    struct fobj *f = fdget(fd); if (!f) return E_BADF; cur->proc->fd[fd] = 0;
-    int r = f->ref == 1 ? fo_commit(f) : 0;                /* last close reports the write-back result */
-    fo_put(f); return r;
+int io_close(int fd) {
+    struct fobj *f = fdget(fd);
+    if (!f) return E_BADF;
+    cur->proc->fd[fd] = 0;
+    int r = f->ref == 1 ? fo_commit(f) : 0; /* last close reports the write-back result */
+    fo_put(f);
+    return r;
 }
-int io_dup2(int o, int n){
-    struct fobj *f = fdget(o); if (!f || n < 0 || n >= NFD) return E_BADF;
+int io_dup2(int o, int n) {
+    struct fobj *f = fdget(o);
+    if (!f || n < 0 || n >= NFD) return E_BADF;
     if (o == n) return n;
     if (cur->proc->fd[n]) fo_put(cur->proc->fd[n]);
-    cur->proc->fd[n] = fo_ref(f); return n;
+    cur->proc->fd[n] = fo_ref(f);
+    return n;
 }
-int io_pipe(int fds[2]){
-    struct pipe *p = kcalloc(1, sizeof *p); if (!p) return E_NOMEM;
+int io_pipe(int fds[2]) {
+    struct pipe *p = kcalloc(1, sizeof *p);
+    if (!p) return E_NOMEM;
     struct fobj *r = fo_new(F_PIPE_R), *w = fo_new(F_PIPE_W);
-    if (!r || !w) { fo_put(r); fo_put(w); kfree(p); return E_NFILE; }
-    p->readers = p->writers = 1; r->pipe = w->pipe = p;
-    fds[0] = fd_install(cur->proc, r); fds[1] = fd_install(cur->proc, w);
+    if (!r || !w) {
+        fo_put(r);
+        fo_put(w);
+        kfree(p);
+        return E_NFILE;
+    }
+    p->readers = p->writers = 1;
+    r->pipe = w->pipe = p;
+    fds[0] = fd_install(cur->proc, r);
+    fds[1] = fd_install(cur->proc, w);
     return fds[0] < 0 || fds[1] < 0 ? E_NFILE : 0;
 }
-void io_init(void){
+long io_seek(int fd, long off, int whence) {
+    struct fobj *f = fdget(fd);
+    if (!f) return E_BADF;
+    long base = 0;
+    if (f->type == F_FILE) {
+        if (f->vn.type == KT_DIR) return E_ISDIR;
+        if (whence == KSEEK_END) base = f->vn.size;
+        else if (whence == KSEEK_CUR) base = f->pos;
+        else if (whence != KSEEK_SET) return E_INVAL;
+    } else if (f->type == F_MEM) {
+        if (whence == KSEEK_END) base = f->size;
+        else if (whence == KSEEK_CUR) base = f->pos;
+        else if (whence != KSEEK_SET) return E_INVAL;
+    } else return E_INVAL;
+    long pos;
+    if (whence == KSEEK_SET) pos = off;
+    else {
+        if ((off > 0 && off > 0xffffffffL - base) || (off < 0 && off < -base)) return E_INVAL;
+        pos = base + off;
+    }
+    if (pos < 0 || (unsigned long)pos > 0xffffffffUL) return E_INVAL;
+    f->pos = (u32)pos;
+    return pos;
+}
+void io_init(void) {
     for (int i = 0; i < 3; i++) procs[0]->fd[i] = fo_new(F_TTY);
 }
-void kputs(const char *s){ io_write(1,s,strlen(s)); io_write(1,"\n",1); }
+void kputs(const char *s) {
+    io_write(1, s, strlen(s));
+    io_write(1, "\n", 1);
+}

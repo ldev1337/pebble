@@ -51,7 +51,7 @@ int main(int argc, char **argv){
     uint32_t ksec = (nk + 511) / 512;
     if (ksec > SLAB_KERNEL_MAX) die("kernel too large (max 448 KiB)", 0);
 
-    walk(argv[5], ""); add("/tmp", 1, 0, 0); add("/proc", 1, 0, 0);   /* mount points */
+    walk(argv[5], ""); add("/tmp", 1, 0, 0); add("/proc", 1, 0, 0); add("/mnt", 1, 0, 0);   /* mount points */
     qsort(items, nitems, sizeof *items, cmp);
 
     uint32_t slots = 512; while (slots < (uint32_t)nitems * 2) slots <<= 1;

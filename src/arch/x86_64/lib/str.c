@@ -4,12 +4,7 @@ void *memcpy(void *restrict dest, const void *restrict src, usize n);
 
 usize strlen(const char *s) {
     usize len = (usize)-1;
-    __asm__ volatile(
-        "cld; repne scasb"
-        : "+D"(s), "+c"(len)
-        : "a"(0)
-        : "memory", "cc"
-    );
+    __asm__ volatile("cld; repne scasb" : "+D"(s), "+c"(len) : "a"(0) : "memory", "cc");
     return ~len - 1;
 }
 
@@ -32,12 +27,7 @@ int strncmp(const char *a, const char *b, usize n) {
 char *strchr(const char *s, int c) {
     unsigned char target = (unsigned char)c;
     usize len = strlen(s) + 1;
-    __asm__ volatile(
-        "cld; repne scasb"
-        : "+D"(s), "+c"(len)
-        : "a"(target)
-        : "memory", "cc"
-    );
+    __asm__ volatile("cld; repne scasb" : "+D"(s), "+c"(len) : "a"(target) : "memory", "cc");
     return ((unsigned char)s[-1] == target) ? (char *)(s - 1) : NULL;
 }
 

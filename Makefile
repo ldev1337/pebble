@@ -24,7 +24,7 @@ KOBJ    := $(patsubst src/%.c,$(B)/k/%.o,$(KSRC)) $(patsubst src/%.S,$(B)/k/%.o,
 PLIBSRC := $(wildcard src/arch/$(ARCH)/lib/*.c)
 PLIBOBJ := $(patsubst src/arch/$(ARCH)/lib/%.c,$(B)/lib/%.o,$(PLIBSRC))
 PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
-           peek poke crash tdemo spin bench edit tetris life sh tr uniq sort tail touch tee printf
+           peek poke crash tdemo spin bench edit tetris life sh tr uniq sort tail touch tee printf mount umount mkfs.slabfs fsck.slabfs
 PBIN    := $(addprefix $(B)/prog/,$(PROGS))
 
 STK_cp := 12288
@@ -124,5 +124,9 @@ prog-size: $(PBIN)
 	@for file in $(PBIN); do size=$$(stat -c '%s' $$file); human=$$(numfmt --to=iec-i --suffix=B $$size); name=$${file##*/}; printf '%-20s %12s\n' $$name $$human; done
 
 size: image-size prog-size
+
+format:
+	find src include -type f \( -name '*.c' -o -name '*.h' \) -print0 | xargs -0 clang-format -i
+	python3 tools/compact.py --width 120 src include
 
 .PHONY: all run run-nox clean image-size prog-size size

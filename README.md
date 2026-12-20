@@ -1,72 +1,41 @@
-# Pebble 0.2
+# Pebble Unix-like mounts and SlabFS tools
 
-A compact, preemptive x86_64 operating system built from scratch with zero external libraries. Featuring multitasking, a custom writable filesystem, split-screen terminals, and a scripting shell in roughly 5,100 lines of code.
+This source overlay targets `ldev1337/pebble` `main` as inspected on 2026-12-20.
 
----
+## Contents
 
-## Highlights & Scale
+- Complete replacement: `src/kernel/vfs.c`, `src/kernel/slabfs.c`
+- New commands: `mount`, `umount`, `mkfs.slabfs`, `fsck.slabfs`
+- Shared userland helper: `src/prog/slabutil.h`
+- `apply.py`: copies the replacement/new files and applies the smaller integration edits to the existing KAPI, kernel header, I/O, API, procfs, Makefile, image builder, host-test harness, and README.
 
-- **Minimal Footprint:** 5,000+ total lines of code (~1,600 kernel-only), making the Linux source tree roughly 6,000× larger overall and 21,000× larger than the core kernel.
-- **Ultra-Low Memory Requirement:** Boots and runs up to **7 concurrent interactive shells** in as little as **5 MiB of total RAM** (`-m 5M` in QEMU), using ~140 KiB of heap at idle while dynamically scaling up when more memory is installed.
-- **Lockless Kernel:** Runs single-core with a 100 Hz timer; kernel space executes with interrupts disabled (`IF=0`), avoiding lock overhead while preempting user tasks.
-- **Dynamic Userland:** Loads relocatable ELF64 binaries (`ET_DYN`) via a direct function-table interface rather than traditional software interrupts.
-- **Custom Storage:** Uses a flat, log-structured disk format with an in-memory FNV-1a hash table for single-read contiguous file access.
-- **Multiplexed Console:** Supports up to three horizontal virtual terminals on an 80×25 screen with ANSI color codes and serial console mirroring.
+## Apply
 
----
+Extract this archive, `cd` to the root of your Pebble checkout, then run:
 
-## Quick Start
-
-### Build & Run
-Requires `gcc`, `binutils`, and `make` (or an `x86_64-elf` cross-toolchain).
-
-```bash
-make             # Build bootable disk image (build/pebble.img)
-make run         # Boot in QEMU with VGA display and serial mirror
-make run-nox     # Boot headless over serial console (-nographic)
-make test        # Run 22 host-side integration tests without QEMU
-```
-
-For real hardware, write `build/pebble.img` directly to an internal drive on a legacy-BIOS system configured for IDE compatibility mode (`dd if=build/pebble.img of=/dev/sdX`). In QEMU, Pebble requires a minimum of **1 MiB of RAM** (`-m 1M`).
-
-### First Commands to Try
 ```sh
-help                       # List available shell builtins
-ls /os/prog                # Browse bundled userland binaries
-spin 5 &                   # Launch background CPU workload
-top                        # Monitor live per-task CPU usage
-edit /home/notes.txt       # Create a persistent file (Ctrl-S saves to disk)
-tetris                     # Launch terminal Tetris (requires full 1-pane height)
-source /home/tests/run.sh  # Test the shell engine
+python3 /path/to/pebble-unix-mounts/apply.py
+make clean
+make -j2
+make test
 ```
 
----
+The script checks each expected source fragment before changing it. If it finds a mismatch, it stops rather than silently making a partial edit. Commit or back up your checkout before applying.
 
-## System Architecture
+## Semantics
 
-- **Memory Map:** Identity-maps the first 1 GiB using 2 MiB pages. The kernel sits at `0x10000` with a 4 KiB boot stack, while the dynamic heap (task stacks, ELF images, and buffers).
-- **Execution Model:** All code runs in ring 0 within a shared address space. User faults dump CPU registers to `/proc/crash` and terminate only the offending process, whereas kernel faults trigger a full panic.
-- **Filesystem Layout:** Disk sectors hold a two-stage bootloader, superblock, kernel image, a 512-entry name table, and 4 KiB-aligned file extents. Writes append to the log head and update metadata atomically; `/tmp` is RAM-backed and `/proc` generates live system metrics on read.
-- **Shell & Tooling:** A recursive-descent parser supports pipelines, background jobs, conditionals, loops, variables, and command/path tab-completion.
+- Dynamic mount table, longest-prefix path routing, and per-mount SlabFS state.
+- Supports `slabfs` on `/dev/diskN`; built-in `/`, `/tmp`, `/proc`, and `/dev` mounts cannot be unmounted.
+- Mountpoints must already exist and be directories. A mounted device cannot be mounted twice.
+- `-o ro` denies writes. Unmount rejects open descriptors, descendant mounts, and processes whose CWD is under the mountpoint.
+- `/proc/mounts` reports source, target, filesystem, and ro/rw state.
+- `mkfs.slabfs` preserves sectors before the SlabFS name table and writes the superblock last. It refuses mounted devices.
+- `fsck.slabfs` is read-only and checks metadata, path/parent validity, extent bounds/overlap, and stored CRCs. It does not repair.
 
----
+## Scope
 
-## Repository Layout
+This is a focused SlabFS implementation, not a generic Linux VFS port. It does not implement partition parsing, arbitrary filesystem drivers, bind mounts, remounting, permissions, or `mount -a`/fstab. The mount table is fixed-capacity (16 entries). Paths retain Pebble's existing 39-character SlabFS limit.
 
-- `include/` — Kernel API definitions and filesystem structures
-- `linker/` — Linker scripts for kernel and userland ELF binaries
-- `src/boot/` — Legacy BIOS stage 1 and stage 2 assembly bootloaders
-- `src/arch/` — Entry points, context switching, CPU setup, and ELF loader
-- `src/platform/` — PC hardware drivers (ATA PIO, PS/2 input, VGA/serial console)
-- `src/kernel/` — Scheduler, heap, VFS, SlabFS, RamFS, ProcFS, DevFS and kernel-side terminal emulator
-- `src/prog/` — Shell parser, C runtime startup, and userland utilities
-- `rootfs/` & `tools/` — Initial filesystem assets and disk image builder
-- `tests/` — Host-compiled test suite verifying kernel subsystems directly
+## Verification status
 
----
-
-## Known Limitations
-
-- Single-core execution with polled ATA PIO disk access.
-- Flat ring-0 address space without per-process memory isolation or hardware page protection.
-- Filesystem paths are capped at 39 characters (384 max live files) without background log compaction yet.
+The archive was assembled from the GitHub `main` source inspected for this task. This environment did not have a resolvable GitHub clone or a local Pebble checkout, so the integrated tree has **not** been compiled or boot-tested here. Run the build and tests above before using it on disk images. Do not run `mkfs.slabfs` against a disk containing data you need; it is destructive to the selected device's SlabFS metadata region and file data layout.

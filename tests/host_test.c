@@ -34,11 +34,16 @@ u16 hostvga[80 * 25];
 void console_init(void){}
 void console_cell(int index, u16 value){ hostvga[index] = value; }
 void console_cursor(int position){ (void)position; }
-char block_model[41] = "FILE"; u32 block_sectors;
 static FILE *img;
-int block_init(void){ return 0; }
-int block_read(u32 lba, u32 n, void *b){ fseek(img, (long)lba * 512, SEEK_SET); return fread(b, 512, n, img) == n ? 0 : -1; }
-int block_write(u32 lba, u32 n, const void *b){ fseek(img, (long)lba * 512, SEEK_SET); int r = fwrite(b, 512, n, img) == n ? 0 : -1; fflush(img); return r; }
+struct block_dev *block_devs;
+int block_ndevs;
+static struct block_dev hostdev;
+static int host_read(void *ctx,u64 lba,u32 n,void *b){FILE *f=ctx;if(fseek(f,(long)lba*512,SEEK_SET))return E_IO;return fread(b,512,n,f)==n?0:E_IO;}
+static int host_write(void *ctx,u64 lba,u32 n,const void *b){FILE *f=ctx;if(fseek(f,(long)lba*512,SEEK_SET))return E_IO;int r=fwrite(b,512,n,f)==n?0:E_IO;fflush(f);return r;}
+static const struct block_ops host_ops={.read=host_read,.write=host_write};
+int block_init(void){return 0;}
+int block_read(int dev,u64 lba,u32 n,void *b){if((unsigned)dev>=(unsigned)block_ndevs)return E_NOENT;return block_devs[dev].ops->read(block_devs[dev].ctx,lba,n,b);}
+int block_write(int dev,u64 lba,u32 n,const void *b){if((unsigned)dev>=(unsigned)block_ndevs)return E_NOENT;if(!block_devs[dev].ops->write)return E_ROFS;return block_devs[dev].ops->write(block_devs[dev].ctx,lba,n,b);}
 void arch_halt(void){}
 void arch_reboot(void){}
 void panic(const char *m){ fprintf(stderr, "PANIC: %s\n", m); exit(99); }
@@ -162,6 +167,8 @@ int main(int argc, char **argv){
     (void)argc;
     if (!test_mem_primitives()) { fprintf(stderr, "memory primitive test failed\n"); return 1; }
     img = fopen(argv[1], "r+b"); if (!img) { perror("img"); return 1; }
+    fseek(img,0,SEEK_END); long disk_bytes=ftell(img); rewind(img);
+    memset(&hostdev,0,sizeof hostdev); strlcpy(hostdev.model,"HOST IMAGE",sizeof hostdev.model); hostdev.sectors=(u64)disk_bytes/512; hostdev.sector_size=512; hostdev.ops=&host_ops; hostdev.ctx=img; block_devs=&hostdev; block_ndevs=1;
     size_t hs = HEAP_SIZE;
     void *arena = mmap(0, hs, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
     if (arena == MAP_FAILED) { perror("mmap"); return 1; }
