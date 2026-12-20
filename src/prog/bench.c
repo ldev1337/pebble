@@ -128,7 +128,7 @@ static void b_disk(void) {
         close(fd);
     }
     unsigned long c = clock_ticks() - t0;
-    line("disk read", "%lu KiB/s  (ATA PIO, %lu KiB in 16 KiB reads)", (total >> 10) * 1000 / (ms_of(c) ? ms_of(c) : 1),
+    line("disk read", "%lu KiB/s  (%lu KiB in 16 KiB reads)", (total >> 10) * 1000 / (ms_of(c) ? ms_of(c) : 1),
          total >> 10);
 }
 static void b_fs(void) {

@@ -9,14 +9,14 @@ HOSTCC  ?= cc
 QEMU     ?= qemu-system-$(ARCH)
 KVM      ?= $(shell [ -w /dev/kvm ] && echo 1 || echo 0)
 KVMFLAGS := $(if $(filter 1,$(KVM)),-enable-kvm -cpu host)
-
 B       := build
+SHM     := /dev/shm/pebble
 CFLAGS  := -std=c99 -Os -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
            -fno-stack-protector -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables -freorder-blocks-and-partition\
            -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude -include include/types.h
-KCFLAGS := $(CFLAGS) -g -Isrc/kernel
+KCFLAGS := $(CFLAGS) -flto=auto -g -Isrc/kernel
 PCFLAGS := $(CFLAGS) -fPIE -fno-plt -fvisibility=hidden -Wno-unused-function
-LDWARN  := $(shell $(LD) --help 2>/dev/null | grep -q no-warn-rwx-segments && echo --no-warn-rwx-segments)
+LDWARN  := $(shell $(LD) --help 2>/dev/null | grep -q no-warn-rwx-segments && echo -Wl,--no-warn-rwx-segments)
 
 KSRC    := $(wildcard src/kernel/*.c src/arch/$(ARCH)/*.c src/arch/$(ARCH)/lib/*.c src/platform/$(PLATFORM)/*.c)
 KASM    := $(wildcard src/arch/$(ARCH)/*.S)
@@ -37,9 +37,9 @@ $(B)/k/kernel/heap.o : KCFLAGS += -O3
 $(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h src/arch/$(ARCH)/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM)
 	$(CC) $(KCFLAGS) -include src/kernel/kernel.h -c $< -o $@
 $(B)/k/%.o: src/%.S | $(B)/k $(B)/k/arch/$(ARCH)
-	$(CC) $(filter-out -include include/types.h,$(KCFLAGS)) -c $< -o $@
+	$(CC) $(filter-out -include include/types.h -flto=auto,$(KCFLAGS)) -c $< -o $@
 $(B)/kernel.elf: $(KOBJ) linker/kernel.ld
-	$(LD) -m elf_$(ARCH) -nostdlib -static -z noexecstack $(LDWARN) -T linker/kernel.ld -o $@ $(KOBJ)
+	$(CC) $(KCFLAGS) -nostdlib -static -Wl,-m,elf_$(ARCH) -Wl,-z,noexecstack $(LDWARN) -T linker/kernel.ld -o $@ $(KOBJ)
 $(B)/kernel.bin: $(B)/kernel.elf
 	$(OBJCOPY) -O binary -j .text -j .rodata -j .data $< $@
 
@@ -61,9 +61,9 @@ $(B)/prog/%.o: src/prog/%.c src/prog/ulib.h include/pebble/kapi.h | $(B)/prog
 $(B)/lib/%.o: src/arch/$(ARCH)/lib/%.c src/prog/ulib.h include/pebble/kapi.h | $(B)/lib
 	$(CC) $(PCFLAGS) -include src/prog/ulib.h -c $< -o $@
 $(B)/prog/sh: $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
-	$(LD) -m elf_$(ARCH) -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) $(call stk,sh) -T linker/prog.ld -o $@ $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ)
+	$(LD) -m elf_$(ARCH) -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN:-Wl,%=%) $(call stk,sh) -T linker/prog.ld -o $@ $(B)/prog/sh.o $(B)/prog/parser.o $(B)/prog/start.o $(PLIBOBJ)
 $(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
-	$(LD) -m elf_$(ARCH) -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN) $(call stk,$*) -T linker/prog.ld -o $@ $< $(B)/prog/start.o $(PLIBOBJ)
+	$(LD) -m elf_$(ARCH) -pie --no-dynamic-linker -nostdlib -z noexecstack -z norelro -z max-page-size=0x1000 $(LDWARN:-Wl,%=%) $(call stk,$*) -T linker/prog.ld -o $@ $< $(B)/prog/start.o $(PLIBOBJ)
 
 $(B)/mkimage: tools/mkimage.c include/pebble/slab.h | $(B)
 	$(HOSTCC) -O2 -Wall -o $@ $<
@@ -76,32 +76,42 @@ $(B)/root: $(PBIN) $(shell find rootfs -type f)
 $(B)/pebble.img: $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/mkimage $(B)/root
 	$(B)/mkimage $@ $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/root
 
-$(B) $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM) $(B)/boot $(B)/prog $(B)/lib:
+$(B) $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM) $(B)/boot $(B)/prog $(B)/lib $(SHM):
 	mkdir -p $@
 
-run: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 64M -smp 1 $(KVMFLAGS) -serial stdio
-run-nox: $(B)/pebble.img
-	$(QEMU) -drive file=$<,format=raw,if=ide -m 64M -smp 1 $(KVMFLAGS) -display curses
-
-DISKS := $(B)/sata1.img $(B)/sata2.img $(B)/sata3.img $(B)/sata4.img $(B)/sata5.img $(B)/sata6.img
-$(DISKS): | $(B)
+DISKS := $(SHM)/sata1.img $(SHM)/sata2.img $(SHM)/sata3.img $(SHM)/sata4.img $(SHM)/sata5.img $(SHM)/sata6.img
+$(DISKS): | $(SHM)
 	truncate -s 4M $@
 
-run-ahci: $(B)/pebble.img $(DISKS)
-	$(QEMU) -drive file=$<,format=raw,if=ide,index=0 \
-	  -device ich9-ahci,id=ahci0 \
-	  -drive id=sata1,file=$(word 1,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata1,bus=ahci0.0 \
-	  -drive id=sata2,file=$(word 2,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata2,bus=ahci0.1 \
-	  -drive id=sata3,file=$(word 3,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata3,bus=ahci0.2 \
-	  -drive id=sata4,file=$(word 4,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata4,bus=ahci0.3 \
-	  -drive id=sata5,file=$(word 5,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata5,bus=ahci0.4 \
-	  -drive id=sata6,file=$(word 6,$(DISKS)),format=raw,if=none -device ide-hd,drive=sata6,bus=ahci0.5 \
-	  -m 64M -smp 1 $(KVMFLAGS) -serial stdio
+$(SHM)/pebble.img: $(B)/pebble.img | $(SHM)
+	cp -f $< $@
 
+DRV := format=raw,if=none,cache=none,aio=threads
+
+run: $(SHM)/pebble.img
+	$(QEMU) -drive file=$<,$(DRV) -device ide-hd,drive=none0 -m 64M -smp 1 $(KVMFLAGS) -serial stdio
+run-nox: $(SHM)/pebble.img
+	$(QEMU) -drive file=$<,$(DRV) -device ide-hd,drive=none0 -m 64M -smp 1 $(KVMFLAGS) -display curses
+run-ahci: $(SHM)/pebble.img
+	$(QEMU) -device ich9-ahci,id=ahci0 \
+	  -drive id=boot,file=$<,$(DRV) -device ide-hd,drive=boot,bus=ahci0.0,bootindex=1 \
+	  -m 64M -smp 1 $(KVMFLAGS) -serial stdio
+run-nvme: $(SHM)/pebble.img
+	$(QEMU) -drive id=nv,file=$<,$(DRV) -device nvme,drive=nv,serial=pebble,bootindex=1 \
+	  -m 64M -smp 1 $(KVMFLAGS) -serial stdio
+run-mixed: $(SHM)/pebble.img $(DISKS)
+	$(QEMU) \
+	  -drive id=nv0,file=$<,$(DRV) -device nvme,drive=nv0,serial=pebble0,bootindex=1 \
+	  -drive id=nv1,file=$(word 1,$(DISKS)),$(DRV) -device nvme,drive=nv1,serial=pebble1 \
+	  -device ich9-ahci,id=ahci0 \
+	  -drive id=sata0,file=$(word 2,$(DISKS)),$(DRV) -device ide-hd,drive=sata0,bus=ahci0.0 \
+	  -drive id=sata1,file=$(word 3,$(DISKS)),$(DRV) -device ide-hd,drive=sata1,bus=ahci0.1 \
+	  -drive id=ide0,file=$(word 4,$(DISKS)),$(DRV) -device ide-hd,drive=ide0,bus=ide.0 \
+	  -drive id=ide1,file=$(word 5,$(DISKS)),$(DRV) -device ide-hd,drive=ide1,bus=ide.1 \
+	  -m 64M -smp 1 $(KVMFLAGS) -monitor stdio
+	
 clean:
-	rm -rf $(B)
-.PHONY: all run run-nox run-1m run-1m-nox clean
+	rm -rf $(B) $(SHM)
 
 image-size: $(B)/pebble.img $(B)/kernel.bin
 	@printf '\nKernel and image sizes\n'
@@ -117,4 +127,4 @@ format:
 	find src include -type f \( -name '*.c' -o -name '*.h' \) -print0 | xargs -0 clang-format -i
 	python3 tools/compact.py --width 120 src include
 
-.PHONY: all run run-nox clean image-size prog-size size
+.PHONY: all run run-nox run-ahci run-nvme run-mixed clean image-size prog-size size format

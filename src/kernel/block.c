@@ -23,31 +23,25 @@ int block_register(const char *model, u64 sectors, u32 sector_size, const struct
     return block_ndevs++;
 }
 
-int block_read(int dev, u64 lba, u32 count, void *buf) {
+static int block_io(int dev, u64 lba, u32 count, void *buf, int wr) {
     if ((unsigned)dev >= (unsigned)block_ndevs) return E_NOENT;
     if (!count) return 0;
     struct block_dev *bd = &block_devs[dev];
+    if (wr && !bd->ops->write) return E_ROFS;
     if (!buf || lba >= bd->sectors || count > bd->sectors - lba) return E_INVAL;
-    return bd->ops->read(bd->ctx, lba, count, buf);
+    return wr ? bd->ops->write(bd->ctx, lba, count, buf) : bd->ops->read(bd->ctx, lba, count, buf);
 }
 
-int block_write(int dev, u64 lba, u32 count, const void *buf) {
-    if ((unsigned)dev >= (unsigned)block_ndevs) return E_NOENT;
-    if (!count) return 0;
-    struct block_dev *bd = &block_devs[dev];
-    if (!bd->ops->write) return E_ROFS;
-    if (!buf || lba >= bd->sectors || count > bd->sectors - lba) return E_INVAL;
-    return bd->ops->write(bd->ctx, lba, count, buf);
-}
+int block_read(int dev, u64 lba, u32 count, void *buf) { return block_io(dev, lba, count, buf, 0); }
+int block_write(int dev, u64 lba, u32 count, const void *buf) { return block_io(dev, lba, count, (void *)buf, 1); }
 
 void ata_init(void);
 void ahci_init(void);
+void nvme_init(void);
 
 int block_init(void) {
     ata_init();
     ahci_init();
-    /* Future storage controllers register themselves the exact same way:
-     * nvme_init();
-     */
+    nvme_init();
     return block_ndevs ? 0 : -1;
 }
