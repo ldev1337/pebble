@@ -48,8 +48,7 @@ static int cls(const char *s, unsigned char *b, int *n) {
         if (!strcmp(s, "print") && !put(b, n, ' ')) return -1;
     } else if (!strcmp(s, "punct")) {
         for (int c = 33; c <= 126; c++)
-            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) && !put(b, n, c))
-                return -1;
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) && !put(b, n, c)) return -1;
     } else return 0;
     return *n - st;
 }

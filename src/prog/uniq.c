@@ -33,8 +33,7 @@ static int out_line(int fd, int c, long n, const char *s) {
 }
 int main(int argc, char **argv) {
     int c = 0, d = 0, D = 0, u = 0, i = 1;
-    for (; i < argc && ((argv[i][0] == '-' && argv[i][1]) || (argv[i][0] == '+' && (unsigned)(argv[i][1] - '0') < 10));
-         i++) {
+    for (; i < argc && ((argv[i][0] == '-' && argv[i][1]) || (argv[i][0] == '+' && (unsigned)(argv[i][1] - '0') < 10)); i++) {
         if (!strcmp(argv[i], "--")) {
             i++;
             break;

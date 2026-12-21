@@ -35,20 +35,17 @@ static int p_readdir(struct mount *m, const char *rel, int idx, struct kdirent *
 static const char stch[] = "?RSBZ";
 
 static char *p_snapshot(const char *rel, usize *len) {
-    usize cap = !strcmp(rel + 1, "tasks")    ? 128 + task_cap * 80
-                : !strcmp(rel + 1, "procs")  ? 128 + proc_cap * 112
-                : !strcmp(rel + 1, "mounts") ? 4096
-                                             : 8192;
+    usize cap = !strcmp(rel + 1, "tasks") ? 128 + task_cap * 80 : !strcmp(rel + 1, "procs") ? 128 + proc_cap * 112 : !strcmp(rel + 1, "mounts") ? 4096 : 8192;
     char *b = kmalloc(cap);
     if (!b) return 0;
     usize o = 0;
     const char *nm = rel + 1;
-#define OUT(...)                                                                                                       \
-    do {                                                                                                               \
-        if (o < cap) {                                                                                                 \
-            int z = ksnprintf(b + o, cap - o, __VA_ARGS__);                                                            \
-            o = z >= (int)(cap - o) ? cap - 1 : o + (usize)z;                                                          \
-        }                                                                                                              \
+#define OUT(...)                                                                                                                                                                                                                                              \
+    do {                                                                                                                                                                                                                                                      \
+        if (o < cap) {                                                                                                                                                                                                                                        \
+            int z = ksnprintf(b + o, cap - o, __VA_ARGS__);                                                                                                                                                                                                   \
+            o = z >= (int)(cap - o) ? cap - 1 : o + (usize)z;                                                                                                                                                                                                 \
+        }                                                                                                                                                                                                                                                     \
     } while (0)
     if (!strcmp(nm, "version")) OUT("Pebble 0.2 (preemptive, single core)\n");
     else if (!strcmp(nm, "uptime")) {
@@ -61,30 +58,25 @@ static char *p_snapshot(const char *rel, usize *len) {
         while (*bp == ' ') bp++;
         OUT("vendor %s\nbrand %s\nclock_khz %lu\nctx_switches %lu\nsyscalls %lu\nirqs %lu\nticks "
             "%lu\n",
-            v, bp, (unsigned long)clock_khz, (unsigned long)ctx_switches, (unsigned long)sys_calls,
-            (unsigned long)irq_count, (unsigned long)tick_count);
+            v, bp, (unsigned long)clock_khz, (unsigned long)ctx_switches, (unsigned long)sys_calls, (unsigned long)irq_count, (unsigned long)tick_count);
     } else if (!strcmp(nm, "mem")) {
         usize u, f, bl;
         heap_stats(&u, &f, &bl);
-        OUT("heap_total %lu\nheap_used %lu\nheap_free %lu\nheap_blocks %lu\n", (unsigned long)(u + f), (unsigned long)u,
-            (unsigned long)f, (unsigned long)bl);
+        OUT("heap_total %lu\nheap_used %lu\nheap_free %lu\nheap_blocks %lu\n", (unsigned long)(u + f), (unsigned long)u, (unsigned long)f, (unsigned long)bl);
     } else if (!strcmp(nm, "tasks")) {
         OUT("clock_ticks %lu khz %lu\n", (unsigned long)(clock_counter() - boot_ticks), (unsigned long)clock_khz);
         OUT("TID PID S CYCLES NAME\n");
         for (usize i = 0; i < task_cap; i++) {
             struct task *t = tasks[i];
             if (!t || t->state == T_FREE) continue;
-            OUT("%d %d %c %lu %s\n", t->tid, t->proc ? t->proc->pid : 0, stch[t->state], (unsigned long)t->cycles,
-                t->name);
+            OUT("%d %d %c %lu %s\n", t->tid, t->proc ? t->proc->pid : 0, stch[t->state], (unsigned long)t->cycles, t->name);
         }
     } else if (!strcmp(nm, "procs")) {
         OUT("PID PPID PGID TTY THR S UPTIME_MS NAME\n");
         for (usize i = 0; i < proc_cap; i++) {
             struct proc *p = procs[i];
             if (!p || p->state == P_FREE) continue;
-            OUT("%d %d %d %d %d %c %lu %s\n", p->pid, p->ppid, p->pgid, p->term, p->nthreads,
-                p->state == P_ZOMBIE ? 'Z' : 'R', (unsigned long)((clock_counter() - p->start_ticks) / clock_khz),
-                p->name);
+            OUT("%d %d %d %d %d %c %lu %s\n", p->pid, p->ppid, p->pgid, p->term, p->nthreads, p->state == P_ZOMBIE ? 'Z' : 'R', (unsigned long)((clock_counter() - p->start_ticks) / clock_khz), p->name);
         }
     } else if (!strcmp(nm, "mounts")) o = vfs_mountinfo(b, cap);
     else if (!strcmp(nm, "log")) {

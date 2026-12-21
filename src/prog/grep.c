@@ -136,8 +136,7 @@ int main(int argc, char **argv) {
                     break;
                 }
                 if (!cnt) {
-                    if ((label == 1 || (label == 0 && nf > 1)) && label != -1)
-                        printf("%s:", si ? "(standard input)" : fn);
+                    if ((label == 1 || (label == 0 && nf > 1)) && label != -1) printf("%s:", si ? "(standard input)" : fn);
                     if (lno) printf("%ld:", ln);
                     printf("%s\n", line);
                 }

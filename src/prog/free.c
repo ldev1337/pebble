@@ -47,8 +47,7 @@ static int run(int u, int total) {
                 char *tv = tok(&l);
                 tok(&l);
                 char *fv = tok(&l);
-                unsigned long dt = (tv ? atoul(tv, 10) : 0) << 10, df = (fv ? atoul(fv, 10) : 0) << 10,
-                              du = dt >= df ? dt - df : 0;
+                unsigned long dt = (tv ? atoul(tv, 10) : 0) << 10, df = (fv ? atoul(fv, 10) : 0) << 10, du = dt >= df ? dt - df : 0;
                 printf("Disk:    ");
                 pcol(dt, u);
                 pcol(du, u);
@@ -84,8 +83,7 @@ int main(int argc, char **argv) {
                 char op = *p;
                 const char *a = p[1] ? p + 1 : i + 1 < argc ? argv[++i] : 0;
                 unsigned long v;
-                if (!a || !parse_ulong(a, 10, &v) || (op == 'c' && !v))
-                    return die(2, "usage: free [-bkmght] [-s sec] [-c count]\n");
+                if (!a || !parse_ulong(a, 10, &v) || (op == 'c' && !v)) return die(2, "usage: free [-bkmght] [-s sec] [-c count]\n");
                 if (op == 's') {
                     if (v > (~(u64)0) / 1000000000ULL) return die(2, "free: interval out of range\n");
                     sec = v;

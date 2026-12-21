@@ -12,5 +12,5 @@ static inline usize dma_chunk(uptr p, usize n, usize bnd) {
 }
 u32 pci_cfg(u8 b, u8 s, u8 f, u8 o, u32 v, int wr);
 void pci_scan(u32 cls, u32 mask, void (*fn)(u8 b, u8 s, u8 f)); /* cls = class<<16|sub<<8|progif */
-void *pci_map(u8 b, u8 s, u8 f, u8 bar); /* enables io/mem/bus-master; I/O BAR -> port, MMIO BAR -> mapped ptr */
+void *pci_map(u8 b, u8 s, u8 f, u8 bar);                        /* enables io/mem/bus-master; I/O BAR -> port, MMIO BAR -> mapped ptr */
 #endif

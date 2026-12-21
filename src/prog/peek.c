@@ -50,8 +50,7 @@ int main(int argc, char **argv) {
     if (rem < 1 || rem > (has_n ? 1 : 2)) return die(2, "usage: peek [-Cbhwqv] [-n len] addr [len]\n");
     if (!parse_ulong(argv[i], 16, &a)) return die(2, "peek: invalid address\n");
     if (rem == 2 && !parse_num(argv[i + 1], 10, 1, 1, &n)) return die(2, "peek: invalid length\n");
-    if (w > 1 && ((a & (unsigned long)(w - 1)) || (n & (unsigned long)(w - 1))))
-        return die(2, "peek: unaligned address or length\n");
+    if (w > 1 && ((a & (unsigned long)(w - 1)) || (n & (unsigned long)(w - 1)))) return die(2, "peek: unaligned address or length\n");
     if (a >= 0x40000000UL || n > 0x40000000UL - a) return die(1, "peek: address outside identity-mapped 1 GiB\n");
 
     unsigned char row[16], prev[16];

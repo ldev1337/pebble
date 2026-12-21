@@ -37,13 +37,11 @@ int main(int argc, char **argv) {
     if (!parse_ulong(argv[i + 1], 16, &v)) return die(2, "poke: invalid value\n");
     if (rem == 3) {
         unsigned long sz = 0;
-        if (!parse_ulong(argv[i + 2], 10, &sz) || (sz != 1 && sz != 2 && sz != 4 && sz != 8))
-            return die(2, "poke: size must be 1, 2, 4, or 8\n");
+        if (!parse_ulong(argv[i + 2], 10, &sz) || (sz != 1 && sz != 2 && sz != 4 && sz != 8)) return die(2, "poke: size must be 1, 2, 4, or 8\n");
         w = (int)sz;
     }
 
-    if ((w == 1 && v > 0xffUL) || (w == 2 && v > 0xffffUL) || (w == 4 && v > 0xffffffffUL))
-        return die(2, "poke: value out of range\n");
+    if ((w == 1 && v > 0xffUL) || (w == 2 && v > 0xffffUL) || (w == 4 && v > 0xffffffffUL)) return die(2, "poke: value out of range\n");
     if (w > 1 && (a & (unsigned long)(w - 1))) return die(2, "poke: unaligned address\n");
     if (cnt > 0x40000000UL / (unsigned long)w) return die(1, "poke: address outside identity-mapped 1 GiB\n");
 

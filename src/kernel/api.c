@@ -1,24 +1,24 @@
 #include "kernel.h"
 /* kapi table: every entry runs the kernel with interrupts masked (so kernel code never re-enters),
  * then restores the caller's IF. Blocking calls simply switch tasks inside the critical section. */
-#define ENTER                                                                                                          \
-    interrupts_disable();                                                                                              \
+#define ENTER                                                                                                                                                                                                                                                 \
+    interrupts_disable();                                                                                                                                                                                                                                     \
     sys_calls++
 #define LEAVE interrupts_enable()
 
 static int abs_(const char *p, char *out) { return vfs_abspath(cur->proc->cwd, p, out, 128); }
-#define SYS(T, n, args, ...)                                                                                           \
-    static T n args {                                                                                                  \
-        ENTER;                                                                                                         \
-        T r = __VA_ARGS__;                                                                                             \
-        LEAVE;                                                                                                         \
-        return r;                                                                                                      \
+#define SYS(T, n, args, ...)                                                                                                                                                                                                                                  \
+    static T n args {                                                                                                                                                                                                                                         \
+        ENTER;                                                                                                                                                                                                                                                \
+        T r = __VA_ARGS__;                                                                                                                                                                                                                                    \
+        LEAVE;                                                                                                                                                                                                                                                \
+        return r;                                                                                                                                                                                                                                             \
     }
-#define VSYS(n, args, ...)                                                                                             \
-    static void n args {                                                                                               \
-        ENTER;                                                                                                         \
-        __VA_ARGS__;                                                                                                   \
-        LEAVE;                                                                                                         \
+#define VSYS(n, args, ...)                                                                                                                                                                                                                                    \
+    static void n args {                                                                                                                                                                                                                                      \
+        ENTER;                                                                                                                                                                                                                                                \
+        __VA_ARGS__;                                                                                                                                                                                                                                          \
+        LEAVE;                                                                                                                                                                                                                                                \
     }
 /* resolve p against the cwd, then call f on the absolute path */
 static int on_path(const char *p, int (*f)(const char *)) {
@@ -182,12 +182,9 @@ static int w_umount(const char *target) {
     return r;
 }
 
-const struct kapi kapi_table = {
-    KAPI_VERSION, w_putc,    w_puts,    w_printf,   w_read,    w_write,          w_open,      w_close,   w_dup2,
-    w_pipe,       w_readdir, w_stat,    w_mkdir,    w_unlink,  w_abspath,        w_getenv,    w_malloc,  w_free,
-    w_realloc,    w_getkey,  w_pollkey, w_tty_size, w_ms,      w_clock_ticks,    w_clock_khz, w_sleep,   w_yield,
-    w_getpid,     w_gettid,  w_spawn,   w_wait,     w_waitpid, w_kill,           w_exit,      w_tcreate, w_tjoin,
-    w_texit,      w_semw,    w_semp,    kstrerror,  w_chdir,   w_set_foreground, w_seek,      w_mount,   w_umount};
+const struct kapi kapi_table = {KAPI_VERSION, w_putc,    w_puts, w_printf,  w_read,    w_write,   w_open,     w_close, w_dup2,        w_pipe,      w_readdir, w_stat,           w_mkdir,  w_unlink, w_abspath,
+                                w_getenv,     w_malloc,  w_free, w_realloc, w_getkey,  w_pollkey, w_tty_size, w_ms,    w_clock_ticks, w_clock_khz, w_sleep,   w_yield,          w_getpid, w_gettid, w_spawn,
+                                w_wait,       w_waitpid, w_kill, w_exit,    w_tcreate, w_tjoin,   w_texit,    w_semw,  w_semp,        kstrerror,   w_chdir,   w_set_foreground, w_seek,   w_mount,  w_umount};
 
 /* first thing a program's main thread runs (user=1 => IF=1) */
 void api_proc_main(void *arg) {

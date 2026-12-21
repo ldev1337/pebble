@@ -114,9 +114,7 @@ static int copy(struct slabfs *fs, u32 src, u32 dst, u32 n) { /* ascending: dst 
 
 /* ---- compaction: slide every extent and the table (item == table_slots) to the front ---- */
 static u32 xl(struct slabfs *fs, u32 i) { return i == fs->sb.table_slots ? fs->sb.table_lba : fs->tab[i].lba; }
-static u32 xs(struct slabfs *fs, u32 i) {
-    return i == fs->sb.table_slots ? fs->sb.table_slots / 8 : fs->tab[i].sectors;
-}
+static u32 xs(struct slabfs *fs, u32 i) { return i == fs->sb.table_slots ? fs->sb.table_slots / 8 : fs->tab[i].sectors; }
 static long compact(struct slabfs *fs) {
     u32 n = 0, cur = SLAB_TABLE_LBA, *o;
     int r = 0;
@@ -271,18 +269,14 @@ static long add(struct slabfs *fs, const char *rel, int type) { /* slot index or
 static int super_valid(int d, const struct slab_super *s) {
     u32 n = s->table_slots;
     if ((unsigned)d >= (unsigned)block_ndevs || block_devs[d].sector_size != 512) return E_INVAL;
-    if (s->magic != SLAB_MAGIC || s->version != 2 || !s->total_sectors || s->total_sectors > block_devs[d].sectors)
-        return E_INVAL;
+    if (s->magic != SLAB_MAGIC || s->version != 2 || !s->total_sectors || s->total_sectors > block_devs[d].sectors) return E_INVAL;
     if (n < 64 || n > (1u << 26) || (n & (n - 1))) return E_INVAL;
-    if (s->table_lba < SLAB_TABLE_LBA || (s->table_lba & 7) || (u64)s->table_lba + n / 8 > s->total_sectors)
-        return E_INVAL;
+    if (s->table_lba < SLAB_TABLE_LBA || (s->table_lba & 7) || (u64)s->table_lba + n / 8 > s->total_sectors) return E_INVAL;
     return 0;
 }
 static int ent_valid(struct slabfs *fs, const struct slab_ent *e) {
     if (!e->used) return 0;
-    if (e->used != 1 || !e->plen || e->plen >= SLAB_PATH_MAX || e->path[0] != '/' || e->path[e->plen] ||
-        strlen(e->path) != e->plen || e->hash != slab_hash(e->path))
-        return E_INVAL;
+    if (e->used != 1 || !e->plen || e->plen >= SLAB_PATH_MAX || e->path[0] != '/' || e->path[e->plen] || strlen(e->path) != e->plen || e->hash != slab_hash(e->path)) return E_INVAL;
     if (e->type == SLAB_T_DIR) return e->size || e->lba || e->sectors ? E_INVAL : 0;
     if (e->type != SLAB_T_FILE || (e->sectors & 7) || (e->lba & 7) || e->size > (u64)e->sectors * 512) return E_INVAL;
     return !e->sectors || (e->lba >= SLAB_TABLE_LBA && (u64)e->lba + e->sectors <= (u64)fs->nslab * 8) ? 0 : E_INVAL;
@@ -569,12 +563,4 @@ static int s_unlink(struct mount *m, const char *rel) {
     memset(fs->cm, 0, sizeof fs->cm);
     return flush(fs, e);
 }
-const struct fsops slab_ops = {.lookup = s_lookup,
-                               .read = s_read,
-                               .write = s_write,
-                               .readdir = s_readdir,
-                               .create = s_create,
-                               .truncate = s_trunc,
-                               .unlink = s_unlink,
-                               .mkdir = s_mkdir,
-                               .close = s_close};
+const struct fsops slab_ops = {.lookup = s_lookup, .read = s_read, .write = s_write, .readdir = s_readdir, .create = s_create, .truncate = s_trunc, .unlink = s_unlink, .mkdir = s_mkdir, .close = s_close};

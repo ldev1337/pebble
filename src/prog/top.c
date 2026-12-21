@@ -70,8 +70,7 @@ int main(int argc, char **argv) {
                 char op = *p;
                 const char *a = p[1] ? p + 1 : i + 1 < argc ? argv[++i] : 0;
                 unsigned long v;
-                if (!a || !parse_ulong(a, 10, &v) || v > 2147483647UL || (op == 'd' && v > 2147483UL))
-                    return die(2, "top: invalid option value\n");
+                if (!a || !parse_ulong(a, 10, &v) || v > 2147483647UL || (op == 'd' && v > 2147483UL)) return die(2, "top: invalid option value\n");
                 if (op == 'n') iters = (int)v;
                 else if (op == 'd') dms = (int)v * 1000;
                 else fpid = (int)v;
@@ -98,8 +97,7 @@ int main(int argc, char **argv) {
         tsc_prev = tsc_now;
         if (!dt) dt = 1;
         if (!batch) tty_size(&w, &h);
-        unsigned long idle = 0, mu = field("/proc/mem", "heap_used"), mt = field("/proc/mem", "heap_total"),
-                      cs = field("/proc/cpu", "ctx_switches");
+        unsigned long idle = 0, mu = field("/proc/mem", "heap_used"), mt = field("/proc/mem", "heap_total"), cs = field("/proc/cpu", "ctx_switches");
         int nrun = 0;
         for (int i = 0; i < nrows; i++) {
             if (!rows[i].tid) idle = rows[i].cy - rows[i].prev;
@@ -126,8 +124,7 @@ int main(int argc, char **argv) {
             struct row *r = &rows[ord[i]];
             if ((noidle && !r->tid) || (fpid >= 0 && r->pid != fpid)) continue;
             unsigned long pc10 = (r->cy - r->prev) * 1000 / dt;
-            printf(batch ? "%5d %5d %c %3lu.%lu %s\n" : "%5d %5d %c %3lu.%lu %s" ESC "[K\n", r->pid, r->tid, r->st,
-                   pc10 / 10, pc10 % 10, r->tid ? r->name : "idle");
+            printf(batch ? "%5d %5d %c %3lu.%lu %s\n" : "%5d %5d %c %3lu.%lu %s" ESC "[K\n", r->pid, r->tid, r->st, pc10 / 10, pc10 % 10, r->tid ? r->name : "idle");
             shown++;
         }
         if (!batch) printf(ESC "[J");

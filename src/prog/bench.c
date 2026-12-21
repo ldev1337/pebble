@@ -23,9 +23,7 @@ static void b_cpu(void) {
     unsigned long c = clock_ticks() - t0;
     line("cpu", "%lu M iter/s  (%lu ms for 100M xorshift)", N / 1000 / (ms_of(c) ? ms_of(c) : 1), ms_of(c));
 }
-static void fastcopy(void *d, const void *s, unsigned long n) {
-    __asm__ volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n)::"memory");
-}
+static void fastcopy(void *d, const void *s, unsigned long n) { __asm__ volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n)::"memory"); }
 static void b_mem(void) {
     unsigned long sz = 1UL << 20;
     char *a = malloc(sz), *b = malloc(sz);
@@ -111,8 +109,7 @@ static void b_pipe(void) {
     unsigned long c = clock_ticks() - t0;
     thread_join(t);
     close(pfd[0]);
-    line("pipe", "%lu MiB/s  (1 MiB through a 4 KiB pipe, 2 threads)",
-         (total >> 10) * 1000 / 1024 / (ms_of(c) ? ms_of(c) : 1), 0);
+    line("pipe", "%lu MiB/s  (1 MiB through a 4 KiB pipe, 2 threads)", (total >> 10) * 1000 / 1024 / (ms_of(c) ? ms_of(c) : 1), 0);
 }
 static void b_disk(void) {
     static char buf[16384];
@@ -128,8 +125,7 @@ static void b_disk(void) {
         close(fd);
     }
     unsigned long c = clock_ticks() - t0;
-    line("disk read", "%lu KiB/s  (%lu KiB in 16 KiB reads)", (total >> 10) * 1000 / (ms_of(c) ? ms_of(c) : 1),
-         total >> 10);
+    line("disk read", "%lu KiB/s  (%lu KiB in 16 KiB reads)", (total >> 10) * 1000 / (ms_of(c) ? ms_of(c) : 1), total >> 10);
 }
 static void b_fs(void) {
     const int N = 5000;
@@ -245,8 +241,7 @@ int main(int argc, char **argv) {
     struct {
         const char *n;
         void (*f)(void);
-    } t[] = {{"cpu", b_cpu},   {"mem", b_mem},   {"alloc", b_alloc}, {"call", b_call},   {"ctx", b_ctx},
-             {"pipe", b_pipe}, {"disk", b_disk}, {"fs", b_fs},       {"spawn", b_spawn}, {"stress", b_stress}};
+    } t[] = {{"cpu", b_cpu}, {"mem", b_mem}, {"alloc", b_alloc}, {"call", b_call}, {"ctx", b_ctx}, {"pipe", b_pipe}, {"disk", b_disk}, {"fs", b_fs}, {"spawn", b_spawn}, {"stress", b_stress}};
     printf(ESC "[93mPebble bench" ESC "[0m   tsc %lu MHz\n", khz / 1000);
     for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
         int run = argc < 2;

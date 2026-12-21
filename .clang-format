@@ -3,7 +3,7 @@ BasedOnStyle: LLVM
 IndentWidth: 4
 TabWidth: 4
 UseTab: Never
-ColumnLimit: 120
+ColumnLimit: 255
 BreakBeforeBraces: Attach
 PointerAlignment: Right
 DerivePointerAlignment: false

@@ -93,8 +93,7 @@ void kbench(void *arg) {
         sched = c / (2ULL * N);
         schedule();
         thread_join(tid);
-        klog("  schedule: %llu cycles/switch (+%llu)\n", (unsigned long long)sched,
-             (unsigned long long)(sched > raw ? sched - raw : 0));
+        klog("  schedule: %llu cycles/switch (+%llu)\n", (unsigned long long)sched, (unsigned long long)(sched > raw ? sched - raw : 0));
     }
     ping = pong = 0;
     tid = thread_create(sem_peer, 0);
@@ -109,8 +108,7 @@ void kbench(void *arg) {
         sem_post(&ping);
         schedule();
         thread_join(tid);
-        klog("  sem handoff: %llu cycles/switch (+%llu)\n", (unsigned long long)sem,
-             (unsigned long long)(sem > sched ? sem - sched : 0));
+        klog("  sem handoff: %llu cycles/switch (+%llu)\n", (unsigned long long)sem, (unsigned long long)(sem > sched ? sem - sched : 0));
     }
     for (int i = 0; i < SZ; i++) src[i] = (u8)i;
     a = stamp();

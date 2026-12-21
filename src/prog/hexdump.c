@@ -28,8 +28,7 @@ int main(int argc, char **argv) {
                 char opt = *p;
                 const char *arg = p[1] ? p + 1 : (i < argc ? argv[i++] : 0);
                 unsigned long val = 0;
-                if (!arg || !parse_size_auto(arg, &val))
-                    return die(2, opt == 'n' ? "hexdump: invalid length\n" : "hexdump: invalid offset\n");
+                if (!arg || !parse_size_auto(arg, &val)) return die(2, opt == 'n' ? "hexdump: invalid length\n" : "hexdump: invalid offset\n");
                 if (opt == 'n') {
                     max = val;
                     has_max = 1;

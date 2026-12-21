@@ -46,10 +46,7 @@ static int cmp(const char *a, const char *b) {
     return orev ? -r : r;
 }
 static void shellsort(char **a, int n) {
-    static const int ciura[] = {1,        4,         10,        23,        57,        132,      301,
-                                701,      1750,      3937,      8858,      19930,     44842,    100894,
-                                227011,   510774,    1149241,   2585792,   5818032,   13090572, 29453787,
-                                66271020, 149109795, 335497038, 754868335, 1698453753};
+    static const int ciura[] = {1, 4, 10, 23, 57, 132, 301, 701, 1750, 3937, 8858, 19930, 44842, 100894, 227011, 510774, 1149241, 2585792, 5818032, 13090572, 29453787, 66271020, 149109795, 335497038, 754868335, 1698453753};
     int ng = 0;
     while (ng < 26 && ciura[ng] < n) ng++;
     while (ng--) {
@@ -79,8 +76,7 @@ int main(int argc, char **argv) {
             else if (*f == 'b') ob = 1;
             else if (*f == 'c') oc = 1;
             else if (*f == 'o') {
-                if (!(out = f[1] ? f + 1 : (i + 1 < argc ? argv[++i] : 0)))
-                    return die(2, "usage: sort [-bcfinru] [-o file] [file ...]\n");
+                if (!(out = f[1] ? f + 1 : (i + 1 < argc ? argv[++i] : 0))) return die(2, "usage: sort [-bcfinru] [-o file] [file ...]\n");
                 break;
             } else return die(2, "usage: sort [-bcfinru] [-o file] [file ...]\n");
     }

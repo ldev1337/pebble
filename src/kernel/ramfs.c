@@ -86,10 +86,4 @@ static int r_unlink(struct mount *m, const char *rel) {
     rf[i].used = 0;
     return 0;
 }
-const struct fsops ram_ops = {.lookup = r_lookup,
-                              .read = r_read,
-                              .write = r_write,
-                              .readdir = r_readdir,
-                              .create = r_create,
-                              .truncate = r_trunc,
-                              .unlink = r_unlink};
+const struct fsops ram_ops = {.lookup = r_lookup, .read = r_read, .write = r_write, .readdir = r_readdir, .create = r_create, .truncate = r_trunc, .unlink = r_unlink};

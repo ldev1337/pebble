@@ -82,10 +82,7 @@ static void nvme_ctrl(u8 b, u8 s, u8 f) {
     r[5] = 1 | 6u << 16 | 4u << 20;
     if (rdy(r, 1)) goto fail;
     u8 *id = dma_bounce();
-    if (submit(&a, 6, 1, (uptr)id, 0, 0, 0, 0) || !*(u64 *)id || id[128 + (id[26] & 15) * 4 + 2] != 9 ||
-        submit(&a, 5, 0, (uptr)q.cq, 0, 1u << 16 | 1, 1, 0) ||
-        submit(&a, 1, 0, (uptr)q.sq, 0, 1u << 16 | 1, 1u << 16 | 1, 0))
-        goto fail;
+    if (submit(&a, 6, 1, (uptr)id, 0, 0, 0, 0) || !*(u64 *)id || id[128 + (id[26] & 15) * 4 + 2] != 9 || submit(&a, 5, 0, (uptr)q.cq, 0, 1u << 16 | 1, 1, 0) || submit(&a, 1, 0, (uptr)q.sq, 0, 1u << 16 | 1, 1u << 16 | 1, 0)) goto fail;
     *d = (struct nvme){q, (u64 *)(m + 256)};
     if (block_register("NVMe", *(u64 *)id, 512, &nvme_ops, d) >= 0) return;
 fail:

@@ -122,8 +122,7 @@ static void render(void) {
         st[n++] = ']';
     }
     st[n] = 0;
-    printf(ESC "[7m %s  Ln %d/%d Col %d  %s%s" ESC "[K" ESC "[0m", st, cy + 1, nl, cx + 1,
-           msg[0] ? "| " : "^S save ^Q quit ^F find ^K/^U cut/paste", msg);
+    printf(ESC "[7m %s  Ln %d/%d Col %d  %s%s" ESC "[K" ESC "[0m", st, cy + 1, nl, cx + 1, msg[0] ? "| " : "^S save ^Q quit ^F find ^K/^U cut/paste", msg);
     printf(ESC "[%d;%dH" ESC "[?25h", cy - ty + 1, cx - tx + 1);
 }
 static int getkey_rs(void) {

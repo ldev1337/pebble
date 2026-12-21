@@ -128,10 +128,7 @@ static unsigned long num(const char *s, int base, int *neg) {
         }
     } else if (base == 16 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
     for (; *s; s++) {
-        unsigned d = *s >= '0' && *s <= '9'   ? (unsigned)(*s - '0')
-                     : *s >= 'a' && *s <= 'f' ? (unsigned)(*s - 'a' + 10)
-                     : *s >= 'A' && *s <= 'F' ? (unsigned)(*s - 'A' + 10)
-                                              : base;
+        unsigned d = *s >= '0' && *s <= '9' ? (unsigned)(*s - '0') : *s >= 'a' && *s <= 'f' ? (unsigned)(*s - 'a' + 10) : *s >= 'A' && *s <= 'F' ? (unsigned)(*s - 'A' + 10) : base;
         if (d >= base) break;
         v = v * base + d;
     }
@@ -240,10 +237,7 @@ static void format(const char *f, int argc, char **argv, int *ai) {
         if (prec == 0 && n == 1 && b[0] == '0') n = 0;
         int z = prec > n ? prec - n : 0;
         char sign = neg ? '-' : plus && (c == 'd' || c == 'i') ? '+' : space && (c == 'd' || c == 'i') ? ' ' : 0;
-        int prefix = alt && base == 16 && nonzero                  ? 2
-                     : alt && base == 8 && (!n || b[n - 1] != '0') ? 1
-                                                                   : 0,
-            pad = width - n - z - prefix - (sign != 0);
+        int prefix = alt && base == 16 && nonzero ? 2 : alt && base == 8 && (!n || b[n - 1] != '0') ? 1 : 0, pad = width - n - z - prefix - (sign != 0);
         if (!left && !zero) repeat(' ', pad);
         if (sign) out(sign);
         if (prefix) {

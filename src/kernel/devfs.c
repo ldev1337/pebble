@@ -119,5 +119,4 @@ static long d_write(struct vnode *v, u64 off, const void *b, usize n) {
     term_write(dterm(d), b, n);
     return (long)n;
 }
-const struct fsops dev_ops = {
-    .lookup = d_lookup, .read = d_read, .write = d_write, .readdir = d_readdir, .truncate = d_truncate};
+const struct fsops dev_ops = {.lookup = d_lookup, .read = d_read, .write = d_write, .readdir = d_readdir, .truncate = d_truncate};

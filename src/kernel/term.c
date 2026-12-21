@@ -84,8 +84,7 @@ static void csi(struct term *t, int f) {
     case 'D': t->col = t->col > n ? (u8)(t->col - n) : 0; break;
     case 'H':
     case 'f': {
-        int r = (t->nargs > 0 && t->args[0] ? t->args[0] : 1) - 1,
-            c = (t->nargs > 1 && t->args[1] ? t->args[1] : 1) - 1;
+        int r = (t->nargs > 0 && t->args[0] ? t->args[0] : 1) - 1, c = (t->nargs > 1 && t->args[1] ? t->args[1] : 1) - 1;
         t->row = (u8)(r < 0 ? 0 : r >= VROWS ? VROWS - 1 : r);
         t->col = (u8)(c < 0 ? 0 : c >= COLS ? COLS - 1 : c);
         break;
@@ -187,9 +186,8 @@ static void draw_hdr(int i) {
     int live = 0;
     for (usize k = 0; k < proc_cap; k++)
         if (procs[k] && procs[k]->state == P_RUN) live++;
-    int n = ksnprintf(b, sizeof b, " VT%d sh  [F1-F%d]   cpu %3d%%  mem %luK/%luM  up %02lu:%02u:%02u  procs %d ",
-                      i + 1, NT, sched_load(), (unsigned long)(u >> 10), (unsigned long)((u + f) >> 20),
-                      (unsigned long)hrs, (unsigned)(mins % 60), (unsigned)(up % 60), live);
+    int n = ksnprintf(b, sizeof b, " VT%d sh  [F1-F%d]   cpu %3d%%  mem %luK/%luM  up %02lu:%02u:%02u  procs %d ", i + 1, NT, sched_load(), (unsigned long)(u >> 10), (unsigned long)((u + f) >> 20), (unsigned long)hrs, (unsigned)(mins % 60),
+                      (unsigned)(up % 60), live);
     for (int c = 0; c < COLS; c++) console_cell(c, 0x1F00 | (u8)(c < n ? b[c] : ' '));
 }
 void mux_tick(void) { draw_hdr(focus); }

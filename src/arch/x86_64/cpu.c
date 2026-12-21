@@ -152,9 +152,8 @@ static void panic_regs(const char *msg, struct regs *r) {
         ksnprintf(b + n, sizeof b - n,
                   "\nvec=%lu err=%lx rip=%lx rsp=%lx rflags=%lx\nrax=%lx rbx=%lx rcx=%lx rdx=%lx "
                   "rsi=%lx rdi=%lx rbp=%lx",
-                  (unsigned long)r->vec, (unsigned long)r->err, (unsigned long)r->rip, (unsigned long)r->rsp,
-                  (unsigned long)r->rflags, (unsigned long)r->rax, (unsigned long)r->rbx, (unsigned long)r->rcx,
-                  (unsigned long)r->rdx, (unsigned long)r->rsi, (unsigned long)r->rdi, (unsigned long)r->rbp);
+                  (unsigned long)r->vec, (unsigned long)r->err, (unsigned long)r->rip, (unsigned long)r->rsp, (unsigned long)r->rflags, (unsigned long)r->rax, (unsigned long)r->rbx, (unsigned long)r->rcx, (unsigned long)r->rdx, (unsigned long)r->rsi,
+                  (unsigned long)r->rdi, (unsigned long)r->rbp);
     term_panic(b);
     for (;;) __asm__ volatile("hlt");
 }
@@ -175,10 +174,8 @@ static void exception(struct regs *r) {
               "\n*** %s[%d] killed: #%lu %s  err=%lx cr2=%lx\n"
               "    rip=%lx (entry%+ld)  rsp=%lx\n"
               "    rax=%lx rbx=%lx rcx=%lx rdx=%lx rsi=%lx rdi=%lx rbp=%lx\n",
-              p->name, p->pid, (unsigned long)r->vec, exc_names[r->vec & 31], (unsigned long)r->err, (unsigned long)cr2,
-              (unsigned long)r->rip, (long)(r->rip - p->entry), (unsigned long)r->rsp, (unsigned long)r->rax,
-              (unsigned long)r->rbx, (unsigned long)r->rcx, (unsigned long)r->rdx, (unsigned long)r->rsi,
-              (unsigned long)r->rdi, (unsigned long)r->rbp);
+              p->name, p->pid, (unsigned long)r->vec, exc_names[r->vec & 31], (unsigned long)r->err, (unsigned long)cr2, (unsigned long)r->rip, (long)(r->rip - p->entry), (unsigned long)r->rsp, (unsigned long)r->rax, (unsigned long)r->rbx,
+              (unsigned long)r->rcx, (unsigned long)r->rdx, (unsigned long)r->rsi, (unsigned long)r->rdi, (unsigned long)r->rbp);
     term_write(p->term, "\x1b[91m", 5);
     term_write(p->term, b, strlen(b));
     term_write(p->term, "\x1b[0m", 4);

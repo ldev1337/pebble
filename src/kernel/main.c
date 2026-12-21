@@ -27,8 +27,7 @@ void kmain(void) {
         klog("storage: no device found\n");
         panic("no disk");
     }
-    for (int i = 0; i < block_ndevs; i++)
-        klog("storage: disk%d: %s, %u sectors\n", i, block_devs[i].model, (u32)block_devs[i].sectors);
+    for (int i = 0; i < block_ndevs; i++) klog("storage: disk%d: %s, %u sectors\n", i, block_devs[i].model, (u32)block_devs[i].sectors);
     int r = vfs_init();
     if (r) {
         klog("vfs: SlabFS mount failed (%s)\n", kstrerror(r));

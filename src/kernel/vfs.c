@@ -6,8 +6,7 @@ static int prefix(const char *a, const char *b) {
     usize n = strlen(a);
     return !strcmp(a, "/") ? b[0] == '/' : !strncmp(a, b, n) && (b[n] == 0 || b[n] == '/');
 }
-static struct mount *new_mount(const char *path, const char *source, const struct fsops *ops, int dev, int flags,
-                               int builtin) {
+static struct mount *new_mount(const char *path, const char *source, const struct fsops *ops, int dev, int flags, int builtin) {
     for (int i = 0; i < NMOUNT; i++)
         if (!mounts[i].active) {
             struct mount *m = &mounts[i];
@@ -62,9 +61,7 @@ int vfs_init(void) {
         return r;
     }
     ksnprintf(m->source, sizeof m->source, "/dev/disk%d", m->dev);
-    if (!new_mount("/tmp", "none", &ram_ops, -1, 0, 1) || !new_mount("/proc", "none", &proc_ops, -1, MNT_RDONLY, 1) ||
-        !new_mount("/dev", "none", &dev_ops, -1, 0, 1))
-        return E_NOSPC;
+    if (!new_mount("/tmp", "none", &ram_ops, -1, 0, 1) || !new_mount("/proc", "none", &proc_ops, -1, MNT_RDONLY, 1) || !new_mount("/dev", "none", &dev_ops, -1, 0, 1)) return E_NOSPC;
     return 0;
 }
 int vfs_abspath(const char *cwd, const char *p, char *out, usize n) {
@@ -287,8 +284,7 @@ usize vfs_mountinfo(char *buf, usize cap) {
     for (int i = 0; i < NMOUNT; i++)
         if (mounts[i].active) {
             struct mount *m = &mounts[i];
-            int n = ksnprintf(buf + o, cap - o, "%s %s %s %s 0 0\n", m->source, m->path, fs_name(m),
-                              (m->flags & MNT_RDONLY) ? "ro" : "rw");
+            int n = ksnprintf(buf + o, cap - o, "%s %s %s %s 0 0\n", m->source, m->path, fs_name(m), (m->flags & MNT_RDONLY) ? "ro" : "rw");
             if (n < 0) break;
             if ((usize)n >= cap - o) {
                 o = cap - 1;

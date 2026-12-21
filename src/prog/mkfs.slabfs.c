@@ -5,8 +5,7 @@ int main(int argc, char **argv) {
     if (strlen(label) >= 16) return die(2, "mkfs.slabfs: label too long (max 15)\n");
     struct kstat st;
     if (slab_check_device("mkfs.slabfs", path, &st)) return 1;
-    u32 total = st.size / 512, slots = 512, table_secs = slots * SLAB_ENT_SIZE / 512,
-        data = (SLAB_TABLE_LBA + table_secs + 7) & ~7u;
+    u32 total = st.size / 512, slots = 512, table_secs = slots * SLAB_ENT_SIZE / 512, data = (SLAB_TABLE_LBA + table_secs + 7) & ~7u;
     if (total <= data + 8) return die(1, "mkfs.slabfs: insufficient device space\n");
     int fd = open(path, O_WRONLY);
     if (fd < 0) {

@@ -28,15 +28,15 @@ static void *grow(void *a, usize *cap, usize init) {
     *cap = n;
     return p;
 }
-#define SLOT(arr, cap, init, reusable)                                                                                 \
-    for (;;) {                                                                                                         \
-        for (usize i = 1; i < cap; i++) {                                                                              \
-            if (!arr[i]) return arr[i] = kcalloc(1, sizeof *arr[i]);                                                   \
-            if (reusable(arr[i])) return arr[i];                                                                       \
-        }                                                                                                              \
-        void *g = grow(arr, &cap, init);                                                                               \
-        if (!g) return 0;                                                                                              \
-        arr = g;                                                                                                       \
+#define SLOT(arr, cap, init, reusable)                                                                                                                                                                                                                        \
+    for (;;) {                                                                                                                                                                                                                                                \
+        for (usize i = 1; i < cap; i++) {                                                                                                                                                                                                                     \
+            if (!arr[i]) return arr[i] = kcalloc(1, sizeof *arr[i]);                                                                                                                                                                                          \
+            if (reusable(arr[i])) return arr[i];                                                                                                                                                                                                              \
+        }                                                                                                                                                                                                                                                     \
+        void *g = grow(arr, &cap, init);                                                                                                                                                                                                                      \
+        if (!g) return 0;                                                                                                                                                                                                                                     \
+        arr = g;                                                                                                                                                                                                                                              \
     }
 static int proc_referenced(struct proc *p) {
     for (usize i = 0; i < task_cap; i++)
@@ -83,8 +83,7 @@ void sched_init(void) {
     task_cap = proc_cap = 0;
     tasks = 0;
     procs = 0;
-    if (!(tasks = grow(0, &task_cap, 16)) || !(procs = grow(0, &proc_cap, 8)))
-        panic("scheduler registry allocation failed");
+    if (!(tasks = grow(0, &task_cap, 16)) || !(procs = grow(0, &proc_cap, 8))) panic("scheduler registry allocation failed");
     tasks[0] = cur = &idle;
     procs[0] = &kernel_proc;
     boot_ticks = slice_start = clock_counter();

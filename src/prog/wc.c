@@ -1,6 +1,5 @@
 #include "ulib.h"
-static void report(usize l, usize w, usize b, usize c, usize m, int fl, int fw, int fb, int fc, int fm,
-                   const char *name) {
+static void report(usize l, usize w, usize b, usize c, usize m, int fl, int fw, int fb, int fc, int fm, const char *name) {
     if (fl) printf("%7lu", l);
     if (fw) printf("%s%7lu", fl ? " " : "", w);
     if (fb) printf("%s%7lu", (fl || fw) ? " " : "", b);

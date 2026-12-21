@@ -30,9 +30,7 @@ static struct shell *active_shell;
 #define NOINL __attribute__((noinline))
 
 static void out(struct shell *sh, const char *s) { term_write(sh->term, s, strlen(s)); }
-static int is_id(char c, int first) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (!first && c >= '0' && c <= '9');
-}
+static int is_id(char c, int first) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (!first && c >= '0' && c <= '9'); }
 static char *dupn(const char *s, usize n) {
     char *d = malloc(n + 1);
     if (d) {
@@ -188,10 +186,7 @@ static long a_atom(void) {
     int any = 0;
     if (ap_[0] == '0' && (ap_[1] == 'x' || ap_[1] == 'X')) {
         for (ap_ += 2;; ap_++, any = 1) {
-            int d = *ap_ >= '0' && *ap_ <= '9'   ? *ap_ - '0'
-                    : *ap_ >= 'a' && *ap_ <= 'f' ? *ap_ - 'a' + 10
-                    : *ap_ >= 'A' && *ap_ <= 'F' ? *ap_ - 'A' + 10
-                                                 : -1;
+            int d = *ap_ >= '0' && *ap_ <= '9' ? *ap_ - '0' : *ap_ >= 'a' && *ap_ <= 'f' ? *ap_ - 'a' + 10 : *ap_ >= 'A' && *ap_ <= 'F' ? *ap_ - 'A' + 10 : -1;
             if (d < 0) break;
             v = v * 16 + d;
         }
@@ -803,8 +798,7 @@ static int b_history(int c, char **v) {
     (void)c;
     (void)v;
     struct shell *sh = shell_current();
-    for (int i = sh->hist_n > 16 ? sh->hist_n - 16 : 0; i < sh->hist_n; i++)
-        printf("%3d  %s\n", i + 1, sh->hist[i % 16]);
+    for (int i = sh->hist_n > 16 ? sh->hist_n - 16 : 0; i < sh->hist_n; i++) printf("%3d  %s\n", i + 1, sh->hist[i % 16]);
     return 0;
 }
 static int b_jobs(int c, char **v) {
@@ -976,9 +970,7 @@ static const struct builtin *find_builtin(const char *n) {
 }
 static int call_builtin(const struct builtin *b, int argc, char **argv) {
     if (b->fn) return b->fn(argc, argv);
-    static const char *const msg[] = {"\x1b[2J\x1b[H", "split is managed by the terminal driver\n",
-                                      "Pebble 0.2  preemptive single core\n", "reboot is a kernel operation\n",
-                                      "halt is a kernel operation\n"};
+    static const char *const msg[] = {"\x1b[2J\x1b[H", "split is managed by the terminal driver\n", "Pebble 0.2  preemptive single core\n", "reboot is a kernel operation\n", "halt is a kernel operation\n"};
     if (!strcmp(b->name, "true") || !strcmp(b->name, ":")) return 0;
     if (!strcmp(b->name, "false")) return 1;
     puts(msg[b->inl]);
@@ -1078,10 +1070,7 @@ static void ptr_text(char *b, usize n, const void *p) { utoa((unsigned long)(upt
 static uptr ptr_value(const char *s) {
     uptr v = 0;
     for (; *s; s++) {
-        int d = *s >= '0' && *s <= '9'   ? *s - '0'
-                : *s >= 'a' && *s <= 'f' ? *s - 'a' + 10
-                : *s >= 'A' && *s <= 'F' ? *s - 'A' + 10
-                                         : 99;
+        int d = *s >= '0' && *s <= '9' ? *s - '0' : *s >= 'a' && *s <= 'f' ? *s - 'a' + 10 : *s >= 'A' && *s <= 'F' ? *s - 'A' + 10 : 99;
         if (d >= 16) break;
         v = v * 16 + d;
     }
@@ -1256,8 +1245,7 @@ static int run_compound_inline(struct shell *sh, struct node *c, struct prog *pg
         iov_release(&io);
         return 1;
     }
-    if (c->type == N_IF)
-        st = run_node(sh, c->a, pg) == 0 ? run_node(sh, c->b, pg) : (c->c ? run_node(sh, c->c, pg) : 0);
+    if (c->type == N_IF) st = run_node(sh, c->a, pg) == 0 ? run_node(sh, c->b, pg) : (c->c ? run_node(sh, c->c, pg) : 0);
     else if (c->type == N_WHILE) {
         while ((run_node(sh, c->a, pg) == 0) != (c->op != 0)) {
             st = run_node(sh, c->b, pg);
@@ -1691,9 +1679,7 @@ int main(int argc, char **argv) {
         struct shell *sh = shell_copy(argv[2]);
         if (!sh) return 1;
         active_shell = sh;
-        int r = !strcmp(argv[1], "--builtin") ? run_argv(sh, argc - 3, argv + 3)
-                : !strcmp(argv[1], "--node")  ? run_node(sh, (struct node *)ptr_value(argv[3]), 0)
-                                              : (argc < 5 ? 2 : run_script(sh, argv[3], argc - 3, argv + 3));
+        int r = !strcmp(argv[1], "--builtin") ? run_argv(sh, argc - 3, argv + 3) : !strcmp(argv[1], "--node") ? run_node(sh, (struct node *)ptr_value(argv[3]), 0) : (argc < 5 ? 2 : run_script(sh, argv[3], argc - 3, argv + 3));
         shell_free(sh);
         return r;
     }

@@ -79,10 +79,7 @@ static inline unsigned long atoul(const char *s, int base) {
     unsigned long n = 0;
     if (base == 16 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
     for (;; s++) {
-        int d = *s >= '0' && *s <= '9'   ? *s - '0'
-                : *s >= 'a' && *s <= 'f' ? *s - 'a' + 10
-                : *s >= 'A' && *s <= 'F' ? *s - 'A' + 10
-                                         : 99;
+        int d = *s >= '0' && *s <= '9' ? *s - '0' : *s >= 'a' && *s <= 'f' ? *s - 'a' + 10 : *s >= 'A' && *s <= 'F' ? *s - 'A' + 10 : 99;
         if (d >= base) break;
         n = n * base + d;
     }
@@ -112,9 +109,7 @@ static inline int getpid(void) { return k->getpid(); }
 static inline int gettid(void) { return k->gettid(); }
 static inline int open(const char *p, int flags) { return k->open(p, flags); }
 static inline long lseek(int fd, long off, int whence) { return k->seek(fd, off, whence); }
-static inline int mountfs(const char *src, const char *target, const char *type, int flags) {
-    return k->mount(src, target, type, flags);
-}
+static inline int mountfs(const char *src, const char *target, const char *type, int flags) { return k->mount(src, target, type, flags); }
 static inline int umountfs(const char *target) { return k->umount(target); }
 static inline int close(int fd) { return k->close(fd); }
 static inline int dup2(int oldfd, int newfd) { return k->dup2(oldfd, newfd); }
@@ -225,10 +220,7 @@ static inline int parse_ulong(const char *s, unsigned base, unsigned long *out) 
     if (!*s) return 0;
     unsigned long v = 0;
     for (; *s; s++) {
-        unsigned d = *s >= '0' && *s <= '9'   ? (unsigned)(*s - '0')
-                     : *s >= 'a' && *s <= 'f' ? (unsigned)(*s - 'a' + 10)
-                     : *s >= 'A' && *s <= 'F' ? (unsigned)(*s - 'A' + 10)
-                                              : base;
+        unsigned d = *s >= '0' && *s <= '9' ? (unsigned)(*s - '0') : *s >= 'a' && *s <= 'f' ? (unsigned)(*s - 'a' + 10) : *s >= 'A' && *s <= 'F' ? (unsigned)(*s - 'A' + 10) : base;
         if (d >= base || v > (~0UL - d) / base) return 0;
         v = v * base + d;
     }
@@ -253,9 +245,7 @@ static inline int parse_num(const char *s, unsigned base, int hex, int suffix, u
     *out = v * mul;
     return 1;
 }
-static inline int parse_size(const char *s, unsigned base, unsigned long *out) {
-    return parse_num(s, base, 0, base != 16, out);
-}
+static inline int parse_size(const char *s, unsigned base, unsigned long *out) { return parse_num(s, base, 0, base != 16, out); }
 static inline int parse_size_auto(const char *s, unsigned long *out) { return parse_num(s, 10, 1, 1, out); }
 static inline int parse_long(const char *s, long *out) {
     int neg = 0;

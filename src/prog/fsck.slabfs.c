@@ -3,8 +3,7 @@ struct extent {
     u32 lba, sectors;
 };
 static int path_valid(const struct slab_ent *e) {
-    if (!e->plen || e->plen >= SLAB_PATH_MAX || e->path[0] != '/' || e->path[e->plen] || e->hash != slab_hash(e->path))
-        return 0;
+    if (!e->plen || e->plen >= SLAB_PATH_MAX || e->path[0] != '/' || e->path[e->plen] || e->hash != slab_hash(e->path)) return 0;
     for (u32 i = 0; i < e->plen; i++)
         if (!e->path[i]) return 0;
     for (u32 i = 1; i < e->plen;) {
@@ -19,8 +18,7 @@ static int path_valid(const struct slab_ent *e) {
 static int find_dir(const struct slab_ent *tab, u32 slots, const char *path) {
     if (!strcmp(path, "/")) return 1;
     for (u32 i = 0; i < slots; i++)
-        if (tab[i].used == 1 && tab[i].type == SLAB_T_DIR && path_valid(&tab[i]) && !strcmp(tab[i].path, path))
-            return 1;
+        if (tab[i].used == 1 && tab[i].type == SLAB_T_DIR && path_valid(&tab[i]) && !strcmp(tab[i].path, path)) return 1;
     return 0;
 }
 static int parent_exists(const struct slab_ent *tab, u32 slots, const char *path) {
@@ -72,9 +70,8 @@ int main(int argc, char **argv) {
     }
     memcpy(&sb, sec, sizeof sb);
     u64 bytes = (u64)sb.table_slots * SLAB_ENT_SIZE, sectors = bytes / 512;
-    if (sb.magic != SLAB_MAGIC || sb.version != 2 || !sb.total_sectors || sb.total_sectors > st.size / 512 ||
-        sb.table_slots < 64 || sb.table_slots > (1u << 26) || (sb.table_slots & (sb.table_slots - 1)) ||
-        sb.table_lba < SLAB_TABLE_LBA || (sb.table_lba & 7) || (u64)sb.table_lba + sectors > sb.total_sectors) {
+    if (sb.magic != SLAB_MAGIC || sb.version != 2 || !sb.total_sectors || sb.total_sectors > st.size / 512 || sb.table_slots < 64 || sb.table_slots > (1u << 26) || (sb.table_slots & (sb.table_slots - 1)) || sb.table_lba < SLAB_TABLE_LBA ||
+        (sb.table_lba & 7) || (u64)sb.table_lba + sectors > sb.total_sectors) {
         close(fd);
         return die(1, "fsck.slabfs: invalid superblock or geometry\n");
     }

@@ -25,10 +25,7 @@ int main(int argc, char **argv) {
     }
     int n = argc - i;
     long a = 1, d = 1, b = 1;
-    if (n == 1   ? !parse_long(argv[i], &b)
-        : n == 2 ? (!parse_long(argv[i], &a) || !parse_long(argv[i + 1], &b))
-        : n == 3 ? (!parse_long(argv[i], &a) || !parse_long(argv[i + 1], &d) || !parse_long(argv[i + 2], &b))
-                 : 1)
+    if (n == 1 ? !parse_long(argv[i], &b) : n == 2 ? (!parse_long(argv[i], &a) || !parse_long(argv[i + 1], &b)) : n == 3 ? (!parse_long(argv[i], &a) || !parse_long(argv[i + 1], &d) || !parse_long(argv[i + 2], &b)) : 1)
         return die(2, "usage: seq [-w] [-s separator] [first [increment]] last\n");
     if (!d) return die(2, "seq: zero increment\n");
     int w = pad ? (width(a) > width(b) ? width(a) : width(b)) : 0, first = 1;

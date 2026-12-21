@@ -39,20 +39,7 @@ static int ahci_cmd(struct ahci_dev *ad, u8 cmd, u64 lba, u32 sec, void *buf, u3
         ct->dbau = (u32)(pa >> 32);
         ct->dbc = len - 1;
     }
-    *(struct fis_h2d *)ct->cfis = (struct fis_h2d){0x27,
-                                                   0x80,
-                                                   cmd,
-                                                   0,
-                                                   (u8)lba,
-                                                   (u8)(lba >> 8),
-                                                   (u8)(lba >> 16),
-                                                   sec ? 64 : 0,
-                                                   (u8)(lba >> 24),
-                                                   (u8)(lba >> 32),
-                                                   (u8)(lba >> 40),
-                                                   0,
-                                                   (u8)sec,
-                                                   (u8)(sec >> 8)};
+    *(struct fis_h2d *)ct->cfis = (struct fis_h2d){0x27, 0x80, cmd, 0, (u8)lba, (u8)(lba >> 8), (u8)(lba >> 16), sec ? 64 : 0, (u8)(lba >> 24), (u8)(lba >> 32), (u8)(lba >> 40), 0, (u8)sec, (u8)(sec >> 8)};
     for (u32 t = 0; t < TMO && (p->tfd & 0x88); t++);
     p->ci = 1;
     u32 t;

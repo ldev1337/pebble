@@ -19,10 +19,6 @@ static inline u16 inw(u16 p) {
     __asm__ volatile("inw %1,%0" : "=a"(v) : "Nd"(p));
     return v;
 }
-static inline void insw(u16 p, void *b, usize n) {
-    __asm__ volatile("rep insw" : "+D"(b), "+c"(n) : "d"(p) : "memory");
-}
-static inline void outsw(u16 p, const void *b, usize n) {
-    __asm__ volatile("rep outsw" : "+S"(b), "+c"(n) : "d"(p) : "memory");
-}
+static inline void insw(u16 p, void *b, usize n) { __asm__ volatile("rep insw" : "+D"(b), "+c"(n) : "d"(p) : "memory"); }
+static inline void outsw(u16 p, const void *b, usize n) { __asm__ volatile("rep outsw" : "+S"(b), "+c"(n) : "d"(p) : "memory"); }
 #endif

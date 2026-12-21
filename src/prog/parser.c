@@ -37,9 +37,7 @@ static const char *ar_str(struct ps *ps, const char *s, int len) {
     d[len] = 0;
     return d;
 }
-static int is_op_char(char c) {
-    return c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '<' || c == '>';
-}
+static int is_op_char(char c) { return c == ';' || c == '&' || c == '|' || c == '(' || c == ')' || c == '<' || c == '>'; }
 
 /* skip a balanced $( ... ) starting at '(' ; returns pointer after ')' or 0 if unterminated */
 const char *parse_skip_paren(const char *p) {
@@ -176,9 +174,7 @@ static void lex(struct ps *ps, struct tok *t) {
     }
     t->k = T_OP;
     t->op[0] = *p++;
-    if ((t->op[0] == '&' && *p == '&') || (t->op[0] == '|' && *p == '|') ||
-        (t->op[0] == '>' && (*p == '>' || *p == '&')) || (t->op[0] == '<' && *p == '&'))
-        t->op[1] = *p++;
+    if ((t->op[0] == '&' && *p == '&') || (t->op[0] == '|' && *p == '|') || (t->op[0] == '>' && (*p == '>' || *p == '&')) || (t->op[0] == '<' && *p == '&')) t->op[1] = *p++;
     ps->p = p;
 }
 static struct tok *peek(struct ps *ps) {
@@ -190,13 +186,8 @@ static struct tok *peek(struct ps *ps) {
 }
 static void eat(struct ps *ps) { ps->have = 0; }
 static int is_op(struct tok *t, const char *o) { return t->k == T_OP && !strcmp(t->op, o); }
-static int is_kw(struct tok *t, const char *w) {
-    return t->k == T_WORD && (int)strlen(w) == t->len && !memcmp(t->s, w, t->len);
-}
-static int is_term(struct tok *t) {
-    return is_kw(t, "then") || is_kw(t, "elif") || is_kw(t, "else") || is_kw(t, "fi") || is_kw(t, "do") ||
-           is_kw(t, "done") || is_kw(t, "}") || is_op(t, ")");
-}
+static int is_kw(struct tok *t, const char *w) { return t->k == T_WORD && (int)strlen(w) == t->len && !memcmp(t->s, w, t->len); }
+static int is_term(struct tok *t) { return is_kw(t, "then") || is_kw(t, "elif") || is_kw(t, "else") || is_kw(t, "fi") || is_kw(t, "do") || is_kw(t, "done") || is_kw(t, "}") || is_op(t, ")"); }
 static struct node *fail(struct ps *ps, const char *m) {
     if (!ps->err) ps->err = m;
     return 0;
@@ -266,9 +257,7 @@ static void trailing_redirs(struct ps *ps, struct node *n) {
 static int is_assign(const char *s, int len) {
     int i = 0;
     if (!(s[0] == '_' || (s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z'))) return 0;
-    for (; i < len && (s[i] == '_' || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z') ||
-                       (s[i] >= '0' && s[i] <= '9'));
-         i++);
+    for (; i < len && (s[i] == '_' || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9')); i++);
     return i < len && s[i] == '=';
 }
 static struct node *parse_simple(struct ps *ps) {
@@ -394,8 +383,7 @@ static struct node *parse_command(struct ps *ps) {
         if (!is_op(t, ")")) return fail(ps, "syntax error: expected ')'");
         eat(ps);
     } else {
-        if (is_term(t) || (t->k == T_OP && !(t->op[0] == '<' || t->op[0] == '>' || t->fdpre >= 0)))
-            return fail(ps, "syntax error: unexpected token");
+        if (is_term(t) || (t->k == T_OP && !(t->op[0] == '<' || t->op[0] == '>' || t->fdpre >= 0))) return fail(ps, "syntax error: unexpected token");
         return parse_simple(ps);
     }
     trailing_redirs(ps, n);

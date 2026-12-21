@@ -4,22 +4,9 @@ const char *kstrerror(int e) {
     static const struct {
         int e;
         const char *s;
-    } t[] = {{E_NOENT, "no such file or directory"},
-             {E_IO, "I/O error"},
-             {E_NOEXEC, "exec format error"},
-             {E_BADF, "bad file descriptor"},
-             {E_NOMEM, "out of memory"},
-             {E_BUSY, "device or resource busy"},
-             {E_EXIST, "file exists"},
-             {E_NOTDIR, "not a directory"},
-             {E_ISDIR, "is a directory"},
-             {E_INVAL, "invalid argument"},
-             {E_NFILE, "too many open files"},
-             {E_NOSPC, "no space left"},
-             {E_ROFS, "read-only file system"},
-             {E_PIPE, "broken pipe"},
-             {E_NOTEMPTY, "directory not empty"},
-             {E_SRCH, "no such process"}};
+    } t[] = {{E_NOENT, "no such file or directory"}, {E_IO, "I/O error"},         {E_NOEXEC, "exec format error"}, {E_BADF, "bad file descriptor"},  {E_NOMEM, "out of memory"}, {E_BUSY, "device or resource busy"}, {E_EXIST, "file exists"},
+             {E_NOTDIR, "not a directory"},          {E_ISDIR, "is a directory"}, {E_INVAL, "invalid argument"},   {E_NFILE, "too many open files"}, {E_NOSPC, "no space left"}, {E_ROFS, "read-only file system"},   {E_PIPE, "broken pipe"},
+             {E_NOTEMPTY, "directory not empty"},    {E_SRCH, "no such process"}};
     for (unsigned i = 0; i < sizeof t / sizeof *t; i++)
         if (t[i].e == e) return t[i].s;
     return "error";
@@ -27,10 +14,10 @@ const char *kstrerror(int e) {
 
 int kvsnprintf(char *buf, usize n, const char *fmt, va_list ap) {
     usize o = 0;
-#define PUT(c)                                                                                                         \
-    do {                                                                                                               \
-        if (o + 1 < n) buf[o] = (c);                                                                                   \
-        o++;                                                                                                           \
+#define PUT(c)                                                                                                                                                                                                                                                \
+    do {                                                                                                                                                                                                                                                      \
+        if (o + 1 < n) buf[o] = (c);                                                                                                                                                                                                                          \
+        o++;                                                                                                                                                                                                                                                  \
     } while (0)
     for (; *fmt; fmt++) {
         if (*fmt != '%') {
