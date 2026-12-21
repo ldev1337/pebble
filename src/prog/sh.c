@@ -1668,7 +1668,7 @@ static struct shell *shell_new(int term) {
     if (!sh) return 0;
     sh->term = term;
     strlcpy(sh->cwd, getenv("PWD") ? getenv("PWD") : "/", sizeof sh->cwd);
-    env_set(sh, "PATH", "/os/prog");
+    env_set(sh, "PATH", "/bin");
     env_set(sh, "HOME", "/home");
     env_set(sh, "USER", "root");
     return sh;

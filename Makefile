@@ -24,9 +24,9 @@ KOBJ    := $(patsubst src/%.c,$(B)/k/%.o,$(KSRC)) $(patsubst src/%.S,$(B)/k/%.o,
 PLIBSRC := $(wildcard src/arch/$(ARCH)/lib/*.c)
 PLIBOBJ := $(patsubst src/arch/$(ARCH)/lib/%.c,$(B)/lib/%.o,$(PLIBSRC))
 PROGS   := hello args fib seq yes sleep wc grep head cp mv mkdir rm calc hexdump ps top free uptime \
-           peek poke crash tdemo spin bench edit tetris life sh tr uniq sort tail touch tee printf mount umount mkfs.slabfs fsck.slabfs bad
+           peek poke crash tdemo spin bench edit tetris life sh tr uniq sort tail touch tee printf mount umount mkfs.slabfs fsck.slabfs bad peb
 PBIN    := $(addprefix $(B)/prog/,$(PROGS))
-
+STK_peb := 8192
 STK_cp := 12288
 STK_mv := 12288
 stk     = $(if $(STK_$(1)),-z stack-size=$(STK_$(1)))
