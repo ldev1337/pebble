@@ -6,7 +6,7 @@
 #include "../types.h"
 #include <stddef.h>
 
-#define KAPI_VERSION 6
+#define KAPI_VERSION 7
 
 enum {
     E_NOENT = -2,   E_SRCH = -3,      E_IO = -5,      E_NOEXEC = -8,  E_BADF = -9,    E_NOMEM = -12,  E_BUSY = -16,
@@ -31,10 +31,9 @@ struct kdirent {
     u8 type;
 };
 struct kstat {
-    u32 size;
+    u64 size;
     u8 type;
 };
-
 struct kapi {
     u32 version;
     /* stdio (fd 1) */

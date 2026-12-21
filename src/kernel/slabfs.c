@@ -1,10 +1,17 @@
 #include "kernel.h"
 #include <pebble/slab.h>
+/* SlabFS v2: one contiguous extent per file (1 DMA run per read, no file fragmentation). Files grow in
+ * place if the next slabs are free, else relocate with geometric over-allocation; the tail is trimmed
+ * on close. Free space is a RAM bitmap (1 bit / 4 KiB slab); when no run fits, compact() slides every
+ * extent and the name table down. Kernel calls run with IRQs off, so moving data is atomic w.r.t. fds
+ * (vnodes hold only the table slot). */
 #define CB 16
+#define CHUNK 64
 struct slabfs {
     struct slab_super sb;
     struct slab_ent *tab;
-    u32 mask, nlive;
+    u32 *bk, *nx, *bm; /* hash buckets / chain (slot+1), slab bitmap */
+    u32 mask, nslab, hint;
     int dev;
     struct {
         u32 lba, len;
@@ -18,53 +25,275 @@ struct slabfs {
 };
 static struct slabfs *rootfs;
 static struct slabfs *fs_of(struct mount *m) { return m ? (struct slabfs *)m->data : 0; }
-static int super_valid(int d, const struct slab_super *s) {
-    if ((unsigned)d >= (unsigned)block_ndevs || block_devs[d].sector_size != 512) return E_INVAL;
-    if (s->magic != SLAB_MAGIC || s->version != 1 || !s->total_sectors || s->total_sectors > block_devs[d].sectors)
-        return E_INVAL;
-    if (s->table_slots < 8 || s->table_slots > 65536 || (s->table_slots & (s->table_slots - 1))) return E_INVAL;
-    u64 ts = (u64)s->table_slots * SLAB_ENT_SIZE / 512, te = (u64)s->table_lba + ts;
-    if (s->table_lba < SLAB_TABLE_LBA || te > s->total_sectors || s->data_lba < te || s->data_lba > s->total_sectors ||
-        (s->data_lba & 7))
-        return E_INVAL;
-    return 0;
-}
-static int table_valid(struct slabfs *fs) {
-    for (u32 i = 0; i < fs->sb.table_slots; i++) {
-        struct slab_ent *e = &fs->tab[i];
-        if (e->used > 2) return E_INVAL;
-        if (e->used != 1) continue;
-        if (!e->plen || e->plen >= SLAB_PATH_MAX || e->path[0] != '/' || e->path[e->plen] ||
-            e->hash != slab_hash(e->path))
-            return E_INVAL;
-        for (u32 j = 0; j < e->plen; j++)
-            if (!e->path[j]) return E_INVAL;
-        if (e->type == SLAB_T_DIR) {
-            if (e->size || e->lba || e->sectors) return E_INVAL;
-        } else if (e->type == SLAB_T_FILE) {
-            u32 need = (u32)(((u64)e->size + 511) / 512);
-            if (e->sectors != need) return E_INVAL;
-            if (e->sectors &&
-                ((e->lba < fs->sb.data_lba) || (e->lba & 7) || (u64)e->lba + e->sectors > fs->sb.total_sectors))
-                return E_INVAL;
-            if (!e->sectors && e->lba && (e->lba < fs->sb.data_lba || e->lba > fs->sb.total_sectors)) return E_INVAL;
-        } else return E_INVAL;
+
+/* ---- free-space bitmap ---- */
+static void bm_set(struct slabfs *fs, u32 s, u32 n, int v) {
+    for (; n--; s++) {
+        if (v) fs->bm[s >> 5] |= 1u << (s & 31);
+        else fs->bm[s >> 5] &= ~(1u << (s & 31));
     }
+}
+static int bm_free(struct slabfs *fs, u64 s, u64 n) {
+    if (s + n > fs->nslab) return 0;
+    for (; n--; s++)
+        if (fs->bm[s >> 5] >> (s & 31) & 1) return 0;
+    return 1;
+}
+static long bm_find(struct slabfs *fs, u32 n) { /* first fit */
+    u32 run = 0, st = 0;
+    for (u32 i = 0; i < fs->nslab; i++) {
+        if (!(i & 31) && fs->bm[i >> 5] == ~0u) {
+            i += 31;
+            run = 0;
+            continue;
+        }
+        if (fs->bm[i >> 5] >> (i & 31) & 1) run = 0;
+        else {
+            if (!run) st = i;
+            if (++run == n) return st;
+        }
+    }
+    return -1;
+}
+static int bm_use(struct slabfs *fs, u32 lba, u32 secs) {
+    if (!bm_free(fs, lba >> 3, secs >> 3)) return E_INVAL; /* out of range or overlap */
+    bm_set(fs, lba >> 3, secs >> 3, 1);
     return 0;
 }
-static void head(struct slabfs *fs) {
-    u32 end = fs->sb.data_lba;
-    fs->nlive = 0;
+static int bm_rebuild(struct slabfs *fs) {
+    memset(fs->bm, 0, (usize)((fs->nslab + 31) / 32) * 4);
+    int r = bm_use(fs, 0, SLAB_TABLE_LBA);
+    if (!r) r = bm_use(fs, fs->sb.table_lba, fs->sb.table_slots / 8);
+    for (u32 i = 0; !r && i < fs->sb.table_slots; i++)
+        if (fs->tab[i].used == 1 && fs->tab[i].sectors) r = bm_use(fs, fs->tab[i].lba, fs->tab[i].sectors);
+    return r;
+}
+
+/* ---- name index: chained buckets over the dense table ---- */
+static void idx_add(struct slabfs *fs, u32 i) {
+    u32 h = fs->tab[i].hash & fs->mask;
+    fs->nx[i] = fs->bk[h];
+    fs->bk[h] = i + 1;
+}
+static void idx_del(struct slabfs *fs, u32 i) {
+    u32 *p = &fs->bk[fs->tab[i].hash & fs->mask];
+    while (*p != i + 1) p = &fs->nx[*p - 1];
+    *p = fs->nx[i];
+}
+static struct slab_ent *find(struct slabfs *fs, const char *p) {
+    u32 h = slab_hash(p);
+    for (u32 s = fs->bk[h & fs->mask]; s; s = fs->nx[s - 1])
+        if (fs->tab[s - 1].hash == h && !strcmp(fs->tab[s - 1].path, p)) return &fs->tab[s - 1];
+    return 0;
+}
+
+/* ---- metadata I/O ---- */
+static int flush(struct slabfs *fs, struct slab_ent *e) { /* write the sector holding e */
+    u32 sec = (u32)(e - fs->tab) >> 3;
+    return block_write(fs->dev, fs->sb.table_lba + sec, 1, fs->tab + (sec << 3)) ? E_IO : 0;
+}
+static int wsb(struct slabfs *fs) {
+    u8 sec[512];
+    memset(sec, 0, sizeof sec);
+    memcpy(sec, &fs->sb, sizeof fs->sb);
+    return block_write(fs->dev, SLAB_SB_LBA, 1, sec) ? E_IO : 0;
+}
+static int copy(struct slabfs *fs, u32 src, u32 dst, u32 n) { /* ascending: dst <= src overlap is safe */
+    u8 *b = kmalloc(CHUNK * 512);
+    int r = 0;
+    if (!b) return E_NOMEM;
+    for (u32 i = 0; i < n && !r; i += CHUNK) {
+        u32 c = n - i < CHUNK ? n - i : CHUNK;
+        r = block_read(fs->dev, src + i, c, b);
+        if (!r) r = block_write(fs->dev, dst + i, c, b);
+    }
+    kfree(b);
+    memset(fs->cm, 0, sizeof fs->cm);
+    return r ? E_IO : 0;
+}
+
+/* ---- compaction: slide every extent and the table (item == table_slots) to the front ---- */
+static u32 xl(struct slabfs *fs, u32 i) { return i == fs->sb.table_slots ? fs->sb.table_lba : fs->tab[i].lba; }
+static u32 xs(struct slabfs *fs, u32 i) {
+    return i == fs->sb.table_slots ? fs->sb.table_slots / 8 : fs->tab[i].sectors;
+}
+static long compact(struct slabfs *fs) {
+    u32 n = 0, cur = SLAB_TABLE_LBA, *o;
+    int r = 0;
+    o = kmalloc(((usize)fs->sb.table_slots + 1) * 4);
+    if (!o) return E_NOMEM;
     for (u32 i = 0; i < fs->sb.table_slots; i++)
-        if (fs->tab[i].used == 1) {
-            struct slab_ent *e = &fs->tab[i];
-            fs->nlive++;
-            if (e->type == SLAB_T_FILE && e->sectors) {
-                u32 x = (e->lba + e->sectors + 7) & ~7u;
-                if (x > end) end = x;
+        if (fs->tab[i].used == 1 && fs->tab[i].sectors) o[n++] = i;
+    o[n++] = fs->sb.table_slots;
+    for (u32 g = n / 2; g; g /= 2)
+        for (u32 i = g; i < n; i++) {
+            u32 t = o[i], j = i;
+            for (; j >= g && xl(fs, o[j - g]) > xl(fs, t); j -= g) o[j] = o[j - g];
+            o[j] = t;
+        }
+    for (u32 k = 0; k < n && !r; k++) {
+        u32 i = o[k], src = xl(fs, i), sz = xs(fs, i);
+        if (src != cur) {
+            if (i == fs->sb.table_slots) { /* RAM copy is authoritative: rewrite it at the new spot */
+                fs->sb.table_lba = cur;
+                r = block_write(fs->dev, cur, sz, fs->tab) ? E_IO : wsb(fs);
+                if (r) fs->sb.table_lba = src;
+            } else if (!(r = copy(fs, src, cur, sz))) {
+                fs->tab[i].lba = cur;
+                r = flush(fs, &fs->tab[i]);
             }
         }
-    fs->sb.free_lba = end;
+        cur += sz;
+    }
+    kfree(o);
+    int b = bm_rebuild(fs);
+    return r ? r : b;
+}
+long slabfs_compact(struct mount *m) { return fs_of(m) ? compact(fs_of(m)) : E_IO; }
+
+/* ---- file growth ---- */
+static int relocate(struct slabfs *fs, struct slab_ent *e, u32 s, u32 k) {
+    u32 old = e->lba, cs = e->sectors >> 3;
+    bm_set(fs, s, k, 1);
+    if (e->size && copy(fs, old, s * 8, (u32)((e->size + 511) / 512))) {
+        bm_set(fs, s, k, 0);
+        return E_IO;
+    }
+    if (cs) bm_set(fs, old >> 3, cs, 0);
+    e->lba = s * 8;
+    e->sectors = k * 8;
+    return cs ? flush(fs, e) : 0; /* old data must not be reused before the entry points at the copy */
+}
+static int grow(struct slabfs *fs, struct slab_ent *e, u64 end) {
+    u64 ns = (end + 4095) >> 12;
+    u32 cs = e->sectors >> 3, want, k;
+    if (ns <= cs) return 0;
+    if (ns > fs->nslab) return E_NOSPC;
+    want = cs * 2 > cs + 4096 ? cs + 4096 : cs * 2;
+    if (want < 16) want = 16;
+    if (want < ns) want = (u32)ns;
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass) {
+            long c = compact(fs);
+            if (c) return (int)c;
+        }
+        k = want;
+        for (;;) {
+            if (cs && bm_free(fs, e->lba / 8 + cs, k - cs)) {
+                bm_set(fs, e->lba / 8 + cs, k - cs, 1);
+                e->sectors = k * 8;
+                return 0;
+            }
+            long s = bm_find(fs, k);
+            if (s >= 0) return relocate(fs, e, (u32)s, k);
+            if (k == ns) break;
+            k = (u32)ns;
+        }
+    }
+    return E_NOSPC;
+}
+
+/* ---- name table: dense array, doubles on demand ---- */
+static int grow_tab(struct slabfs *fs) {
+    u32 on = fs->sb.table_slots, ns = on * 2, nts = ns / 8, olba, *nnx, *nbk;
+    struct slab_ent *nt;
+    long s;
+    if (ns > (1u << 26)) return E_NOSPC;
+    s = bm_find(fs, nts >> 3);
+    if (s < 0) {
+        if (compact(fs)) return E_IO;
+        s = bm_find(fs, nts >> 3);
+    }
+    if (s < 0) return E_NOSPC;
+    olba = fs->sb.table_lba; /* compaction may have moved it */
+    if (!(nt = krealloc(fs->tab, (usize)ns * SLAB_ENT_SIZE))) return E_NOMEM;
+    fs->tab = nt;
+    if (!(nnx = krealloc(fs->nx, (usize)ns * 4))) return E_NOMEM;
+    fs->nx = nnx;
+    if (!(nbk = kcalloc(ns, 4))) return E_NOMEM;
+    memset(nt + on, 0, (usize)on * SLAB_ENT_SIZE);
+    bm_set(fs, (u32)s, nts >> 3, 1);
+    fs->sb.table_lba = (u32)s * 8;
+    fs->sb.table_slots = ns;
+    if (block_write(fs->dev, (u32)s * 8, nts, nt) || wsb(fs)) {
+        fs->sb.table_lba = olba;
+        fs->sb.table_slots = on;
+        bm_set(fs, (u32)s, nts >> 3, 0);
+        kfree(nbk);
+        return E_IO;
+    }
+    bm_set(fs, olba >> 3, (on / 8) >> 3, 0);
+    kfree(fs->bk);
+    fs->bk = nbk;
+    fs->mask = ns - 1;
+    for (u32 i = 0; i < on; i++)
+        if (fs->tab[i].used == 1) idx_add(fs, i);
+    return 0;
+}
+static long new_slot(struct slabfs *fs) {
+    for (;;) {
+        for (u32 i = fs->hint; i < fs->sb.table_slots; i++)
+            if (!fs->tab[i].used) return fs->hint = i + 1, (long)i;
+        int r = grow_tab(fs);
+        if (r) return r;
+    }
+}
+static int parent_ok(struct slabfs *fs, const char *rel) {
+    char par[SLAB_PATH_MAX];
+    strlcpy(par, rel, sizeof par);
+    char *s = par + strlen(par);
+    while (s > par && *s != '/') s--;
+    if (s == par) return 0;
+    *s = 0;
+    struct slab_ent *e = find(fs, par);
+    return e && e->type == SLAB_T_DIR ? 0 : E_NOENT;
+}
+static long add(struct slabfs *fs, const char *rel, int type) { /* slot index or -errno */
+    if (strlen(rel) >= SLAB_PATH_MAX) return E_INVAL;
+    int r = parent_ok(fs, rel);
+    if (r) return r;
+    long i = new_slot(fs);
+    if (i < 0) return i;
+    struct slab_ent *e = &fs->tab[i];
+    memset(e, 0, sizeof *e);
+    e->hash = slab_hash(rel);
+    e->used = 1;
+    e->type = (u8)type;
+    e->plen = (u16)strlen(rel);
+    strlcpy(e->path, rel, SLAB_PATH_MAX);
+    idx_add(fs, (u32)i);
+    fs->rd.ok = 0;
+    r = flush(fs, e);
+    return r ? r : i;
+}
+
+/* ---- mount ---- */
+static int super_valid(int d, const struct slab_super *s) {
+    u32 n = s->table_slots;
+    if ((unsigned)d >= (unsigned)block_ndevs || block_devs[d].sector_size != 512) return E_INVAL;
+    if (s->magic != SLAB_MAGIC || s->version != 2 || !s->total_sectors || s->total_sectors > block_devs[d].sectors)
+        return E_INVAL;
+    if (n < 64 || n > (1u << 26) || (n & (n - 1))) return E_INVAL;
+    if (s->table_lba < SLAB_TABLE_LBA || (s->table_lba & 7) || (u64)s->table_lba + n / 8 > s->total_sectors)
+        return E_INVAL;
+    return 0;
+}
+static int ent_valid(struct slabfs *fs, const struct slab_ent *e) {
+    if (!e->used) return 0;
+    if (e->used != 1 || !e->plen || e->plen >= SLAB_PATH_MAX || e->path[0] != '/' || e->path[e->plen] ||
+        strlen(e->path) != e->plen || e->hash != slab_hash(e->path))
+        return E_INVAL;
+    if (e->type == SLAB_T_DIR) return e->size || e->lba || e->sectors ? E_INVAL : 0;
+    if (e->type != SLAB_T_FILE || (e->sectors & 7) || (e->lba & 7) || e->size > (u64)e->sectors * 512) return E_INVAL;
+    return !e->sectors || (e->lba >= SLAB_TABLE_LBA && (u64)e->lba + e->sectors <= (u64)fs->nslab * 8) ? 0 : E_INVAL;
+}
+static void fs_free(struct slabfs *fs) {
+    kfree(fs->tab);
+    kfree(fs->bk);
+    kfree(fs->nx);
+    kfree(fs->bm);
+    kfree(fs->cd);
+    kfree(fs);
 }
 int slabfs_attach(struct mount *m, int dev) {
     int first = dev < 0 ? 0 : dev, last = dev < 0 ? block_ndevs : dev + 1, found = -1;
@@ -80,30 +309,29 @@ int slabfs_attach(struct mount *m, int dev) {
         }
     }
     if (found < 0) return dev < 0 ? E_INVAL : E_IO;
-    struct slabfs *fs = kmalloc(sizeof *fs);
+    struct slabfs *fs = kcalloc(1, sizeof *fs);
     if (!fs) return E_NOMEM;
-    memset(fs, 0, sizeof *fs);
+    u32 n = sb.table_slots;
     fs->sb = sb;
     fs->dev = found;
-    usize bytes = (usize)sb.table_slots * SLAB_ENT_SIZE;
-    fs->tab = kmalloc(bytes);
+    fs->mask = n - 1;
+    fs->nslab = sb.total_sectors >> 3;
+    fs->tab = kmalloc((usize)n * SLAB_ENT_SIZE);
+    fs->bk = kcalloc(n, 4);
+    fs->nx = kmalloc((usize)n * 4);
+    fs->bm = kcalloc((fs->nslab + 31) / 32, 4);
     fs->cd = kmalloc(CB * 4096);
-    if (!fs->tab || !fs->cd) {
-        kfree(fs->tab);
-        kfree(fs->cd);
-        kfree(fs);
-        return E_NOMEM;
+    int r = fs->tab && fs->bk && fs->nx && fs->bm && fs->cd ? 0 : E_NOMEM;
+    if (!r && block_read(found, sb.table_lba, n / 8, fs->tab)) r = E_IO;
+    for (u32 i = 0; !r && i < n; i++) {
+        r = ent_valid(fs, &fs->tab[i]);
+        if (!r && fs->tab[i].used == 1) idx_add(fs, i);
     }
-    int r = block_read(found, sb.table_lba, (u32)(bytes / 512), fs->tab);
-    if (!r) r = table_valid(fs);
+    if (!r) r = bm_rebuild(fs);
     if (r) {
-        kfree(fs->tab);
-        kfree(fs->cd);
-        kfree(fs);
+        fs_free(fs);
         return r;
     }
-    fs->mask = sb.table_slots - 1;
-    head(fs);
     m->data = fs;
     m->dev = found;
     if (!strcmp(m->path, "/")) rootfs = fs;
@@ -113,23 +341,24 @@ void slabfs_detach(struct mount *m) {
     struct slabfs *fs = fs_of(m);
     if (!fs) return;
     if (rootfs == fs) rootfs = 0;
-    kfree(fs->tab);
-    kfree(fs->cd);
-    kfree(fs);
+    fs_free(fs);
     m->data = 0;
 }
 void slab_space(u32 *fr, u32 *tot) {
+    u32 f = 0;
     if (!rootfs) {
         *fr = *tot = 0;
         return;
     }
+    for (u32 i = 0; i < rootfs->nslab; i++) f += !(rootfs->bm[i >> 5] >> (i & 31) & 1);
     *tot = rootfs->sb.total_sectors;
-    *fr = *tot > rootfs->sb.free_lba ? *tot - rootfs->sb.free_lba : 0;
+    *fr = f * 8;
 }
+
+/* ---- VFS ops ---- */
 static u8 *cget(struct slabfs *fs, u32 blk, u32 vlen) {
-    u32 ix = (blk >> 3) % CB;
+    u32 ix = (blk >> 3) % CB, secs = (vlen + 511) / 512;
     u8 *d = fs->cd + ix * 4096;
-    u32 secs = (vlen + 511) / 512;
     if (fs->cm[ix].len && fs->cm[ix].lba == blk && fs->cm[ix].len >= vlen) return d;
     if (block_read(fs->dev, blk, secs, d)) {
         fs->cm[ix].len = 0;
@@ -139,52 +368,47 @@ static u8 *cget(struct slabfs *fs, u32 blk, u32 vlen) {
     fs->cm[ix].len = secs * 512;
     return d;
 }
-static struct slab_ent *find(struct slabfs *fs, const char *p) {
-    u32 h = slab_hash(p), i = h & fs->mask;
-    for (u32 n = 0; n < fs->sb.table_slots; n++, i = (i + 1) & fs->mask) {
-        struct slab_ent *e = &fs->tab[i];
-        if (!e->used) return 0;
-        if (e->used == 1 && e->hash == h && !strcmp(e->path, p)) return e;
-    }
-    return 0;
-}
 static int s_lookup(struct mount *m, const char *rel, struct vnode *o) {
     struct slabfs *fs = fs_of(m);
+    struct slab_ent *e;
     if (!fs) return E_IO;
     if (rel[0] == '/' && !rel[1]) {
         *o = (struct vnode){m, 0, 0, -1, KT_DIR};
         return 0;
     }
-    struct slab_ent *e = find(fs, rel);
-    if (!e) return E_NOENT;
-    *o = (struct vnode){m, e->size, e->lba, (int)(e - fs->tab), e->type == SLAB_T_DIR ? KT_DIR : KT_FILE};
+    if (!(e = find(fs, rel))) return E_NOENT;
+    *o = (struct vnode){m, e->size, 0, (int)(e - fs->tab), e->type == SLAB_T_DIR ? KT_DIR : KT_FILE};
     return 0;
 }
-static long s_read(const struct vnode *v, u32 off, void *buf, usize n) {
+static long s_read(const struct vnode *v, u64 off, void *buf, usize n) {
     struct slabfs *fs = fs_of(v->mnt);
-    if (!fs) return E_IO;
+    struct slab_ent *e;
     static u8 bounce[512];
-    if (off >= v->size) return 0;
-    if (n > v->size - off) n = v->size - off;
+    if (!fs || v->idx < 0) return E_IO;
+    e = &fs->tab[v->idx];
+    if (e->used != 1) return E_IO;
+    if (off >= e->size) return 0;
+    if (n > e->size - off) n = (usize)(e->size - off);
     u8 *d = buf;
     usize done = 0;
     if (n < 16384) {
         while (n) {
-            u32 bo = off & 4095, base = off & ~4095u, vl = v->size - base;
+            u32 bo = off & 4095;
+            u64 base = off & ~4095ULL, vl = e->size - base;
             if (vl > 4096) vl = 4096;
-            u8 *c = cget(fs, v->lba + base / 512, vl);
+            u8 *c = cget(fs, e->lba + (u32)(base >> 9), (u32)vl);
             if (!c) return done ? (long)done : E_IO;
             usize k = 4096 - bo;
             if (k > n) k = n;
             memcpy(d, c + bo, k);
             d += k;
-            off += (u32)k;
+            off += k;
             n -= k;
             done += k;
         }
         return (long)done;
     }
-    u32 lba = v->lba + off / 512, so = off % 512;
+    u32 lba = e->lba + (u32)(off >> 9), so = off & 511;
     if (so) {
         if (block_read(fs->dev, lba, 1, bounce)) return E_IO;
         usize c = 512 - so;
@@ -210,6 +434,76 @@ static long s_read(const struct vnode *v, u32 off, void *buf, usize n) {
         done += n;
     }
     return (long)done;
+}
+static long s_write(struct vnode *v, u64 off, const void *buf, usize n) {
+    struct slabfs *fs = fs_of(v->mnt);
+    struct slab_ent *e;
+    static u8 bn[512];
+    const u8 *s = buf;
+    if (!fs || v->idx < 0) return E_IO;
+    e = &fs->tab[v->idx];
+    if (e->used != 1 || off > e->size) return E_INVAL; /* no holes */
+    if (!n) return 0;
+    int r = grow(fs, e, off + n);
+    if (r) return r;
+    memset(fs->cm, 0, sizeof fs->cm);
+    u32 lba = e->lba + (u32)(off >> 9), so = off & 511;
+    usize left = n;
+    if (so) {
+        usize c = 512 - so;
+        if (c > left) c = left;
+        if (block_read(fs->dev, lba, 1, bn)) return E_IO;
+        memcpy(bn + so, s, c);
+        if (block_write(fs->dev, lba, 1, bn)) return E_IO;
+        s += c;
+        left -= c;
+        lba++;
+    }
+    while (left >= 512) {
+        usize k = left / 512;
+        if (k > 128) k = 128;
+        if (block_write(fs->dev, lba, (u32)k, s)) return E_IO;
+        s += k * 512;
+        left -= k * 512;
+        lba += (u32)k;
+    }
+    if (left) {
+        if (block_read(fs->dev, lba, 1, bn)) return E_IO;
+        memcpy(bn, s, left);
+        if (block_write(fs->dev, lba, 1, bn)) return E_IO;
+    }
+    if (off + n > e->size) e->size = off + n;
+    v->size = e->size;
+    return (long)n;
+}
+static int s_create(struct mount *m, const char *rel, struct vnode *o) {
+    struct slabfs *fs = fs_of(m);
+    if (!fs) return E_IO;
+    long i = add(fs, rel, SLAB_T_FILE);
+    if (i < 0) return (int)i;
+    *o = (struct vnode){m, 0, 0, (int)i, KT_FILE};
+    return 0;
+}
+static int s_trunc(struct vnode *v) { /* keeps the allocation (rewrites reuse it); trimmed on close */
+    struct slabfs *fs = fs_of(v->mnt);
+    if (!fs || v->idx < 0) return E_IO;
+    struct slab_ent *e = &fs->tab[v->idx];
+    if (!e->size) return 0;
+    e->size = 0;
+    memset(fs->cm, 0, sizeof fs->cm);
+    return flush(fs, e);
+}
+static void s_close(struct vnode *v) { /* last close of a writer: trim over-allocation, persist size */
+    struct slabfs *fs = fs_of(v->mnt);
+    struct slab_ent *e;
+    if (!fs || v->idx < 0 || (e = &fs->tab[v->idx])->used != 1) return;
+    u32 keep = (u32)((e->size + 4095) >> 12), cs = e->sectors >> 3;
+    if (keep < cs) {
+        bm_set(fs, e->lba / 8 + keep, cs - keep, 0);
+        e->sectors = keep * 8;
+        if (!keep) e->lba = 0;
+    }
+    if (flush(fs, e)) klog("slabfs: metadata flush failed\n");
 }
 static int is_child(const char *p, const char *dir) {
     usize dl = strlen(dir);
@@ -239,7 +533,7 @@ static int s_readdir(struct mount *m, const char *rel, int idx, struct kdirent *
         for (const char *p = b; *p; p++)
             if (*p == '/') b = p + 1;
         strlcpy(d->name, b, sizeof d->name);
-        d->size = e->size;
+        d->size = e->size > 0xFFFFFFFFu ? 0xFFFFFFFFu : (u32)e->size;
         d->type = e->type == SLAB_T_DIR ? KT_DIR : KT_FILE;
         fs->rd.ok = 1;
         fs->rd.idx = idx;
@@ -250,131 +544,13 @@ static int s_readdir(struct mount *m, const char *rel, int idx, struct kdirent *
     fs->rd.ok = 0;
     return E_NOENT;
 }
-static int flush_slot(struct slabfs *fs, struct slab_ent *e) {
-    usize off = (usize)((u8 *)e - (u8 *)fs->tab);
-    u32 sec = (u32)(off >> 9);
-    return block_write(fs->dev, fs->sb.table_lba + sec, 1, (u8 *)fs->tab + ((usize)sec << 9)) ? E_IO : 0;
-}
-static int parent_ok(struct slabfs *fs, const char *rel) {
-    char par[SLAB_PATH_MAX];
-    strlcpy(par, rel, sizeof par);
-    char *s = par + strlen(par);
-    while (s > par && *s != '/') s--;
-    if (s == par) return 0;
-    *s = 0;
-    struct slab_ent *e = find(fs, par);
-    return e && e->type == SLAB_T_DIR ? 0 : E_NOENT;
-}
-static struct slab_ent *new_slot(struct slabfs *fs, const char *rel) {
-    if (fs->nlive * 4 >= fs->sb.table_slots * 3) return 0;
-    u32 i = slab_hash(rel) & fs->mask;
-    for (u32 n = 0; n < fs->sb.table_slots; n++, i = (i + 1) & fs->mask)
-        if (fs->tab[i].used != 1) return &fs->tab[i];
-    return 0;
-}
-long slabfs_compact(struct mount *m) {
-    struct slabfs *fs = fs_of(m);
-    if (!fs) return E_IO;
-    if (fo_slab_busy(m)) return E_BUSY;
-    u32 before = fs->sb.free_lba;
-    int rc = 0, moved;
-    do {
-        u32 cur = fs->sb.data_lba;
-        moved = 0;
-        for (;;) {
-            struct slab_ent *e = 0;
-            for (u32 i = 0; i < fs->sb.table_slots; i++) {
-                struct slab_ent *x = &fs->tab[i];
-                if (x->used == 1 && x->type == SLAB_T_FILE && x->sectors && x->lba >= cur && (!e || x->lba < e->lba))
-                    e = x;
-            }
-            if (!e) break;
-            u32 src = e->lba;
-            if (cur < src && cur + e->sectors <= src) {
-                for (u32 s = 0; s < e->sectors && !rc; s += 128) {
-                    u32 c = e->sectors - s;
-                    if (c > 128) c = 128;
-                    if (block_read(fs->dev, src + s, c, fs->cd) || block_write(fs->dev, cur + s, c, fs->cd)) rc = E_IO;
-                }
-                if (rc) break;
-                e->lba = cur;
-                if (flush_slot(fs, e)) {
-                    e->lba = src;
-                    rc = E_IO;
-                    break;
-                }
-                moved = 1;
-            }
-            cur = (e->lba + e->sectors + 7) & ~7u;
-        }
-    } while (moved && !rc);
-    memset(fs->cm, 0, sizeof fs->cm);
-    fs->rd.ok = 0;
-    head(fs);
-    return rc ? rc : (before > fs->sb.free_lba ? (long)(before - fs->sb.free_lba) : 0);
-}
-static int s_commit(struct mount *m, const char *rel, const void *buf, u32 n) {
-    struct slabfs *fs = fs_of(m);
-    if (!fs) return E_IO;
-    if (strlen(rel) >= SLAB_PATH_MAX) return E_INVAL;
-    int r = parent_ok(fs, rel);
-    if (r) return r;
-    struct slab_ent *e = find(fs, rel);
-    if (e && e->type == SLAB_T_DIR) return E_ISDIR;
-    u32 sectors = (u32)(((u64)n + 511) / 512), lba = 0;
-    if (!e && !(e = new_slot(fs, rel))) return E_NOSPC;
-    if (n) {
-        lba = (fs->sb.free_lba + 7) & ~7u;
-        if ((u64)lba + sectors > fs->sb.total_sectors) {
-            long c = slabfs_compact(m);
-            if (c < 0) return (int)c;
-            lba = (fs->sb.free_lba + 7) & ~7u;
-            if ((u64)lba + sectors > fs->sb.total_sectors) return E_NOSPC;
-        }
-        memset(fs->cm, 0, sizeof fs->cm);
-        u32 full = n / 512;
-        if (full && block_write(fs->dev, lba, full, buf)) return E_IO;
-        if (n % 512) {
-            u8 t[512];
-            memset(t, 0, 512);
-            memcpy(t, (const u8 *)buf + full * 512, n % 512);
-            if (block_write(fs->dev, lba + full, 1, t)) return E_IO;
-        }
-        fs->sb.free_lba = lba + sectors;
-    }
-    int existed = e->used == 1;
-    memset(e, 0, sizeof *e);
-    e->hash = slab_hash(rel);
-    e->used = 1;
-    e->type = SLAB_T_FILE;
-    e->plen = (u16)strlen(rel);
-    e->lba = lba;
-    e->size = n;
-    e->sectors = sectors;
-    e->reserved = n ? slab_crc32(buf, n) : 0;
-    strlcpy(e->path, rel, SLAB_PATH_MAX);
-    if (!existed) fs->nlive++;
-    fs->rd.ok = 0;
-    return flush_slot(fs, e);
-}
 static int s_mkdir(struct mount *m, const char *rel) {
     struct slabfs *fs = fs_of(m);
     if (!fs) return E_IO;
-    if (strlen(rel) >= SLAB_PATH_MAX || (rel[0] == '/' && !rel[1])) return E_INVAL;
+    if (rel[0] == '/' && !rel[1]) return E_INVAL;
     if (find(fs, rel)) return E_EXIST;
-    int r = parent_ok(fs, rel);
-    if (r) return r;
-    struct slab_ent *e = new_slot(fs, rel);
-    if (!e) return E_NOSPC;
-    memset(e, 0, sizeof *e);
-    e->hash = slab_hash(rel);
-    e->used = 1;
-    e->type = SLAB_T_DIR;
-    e->plen = (u16)strlen(rel);
-    strlcpy(e->path, rel, SLAB_PATH_MAX);
-    fs->nlive++;
-    fs->rd.ok = 0;
-    return flush_slot(fs, e);
+    long r = add(fs, rel, SLAB_T_DIR);
+    return r < 0 ? (int)r : 0;
 }
 static int s_unlink(struct mount *m, const char *rel) {
     struct slabfs *fs = fs_of(m);
@@ -384,11 +560,21 @@ static int s_unlink(struct mount *m, const char *rel) {
     if (e->type == SLAB_T_DIR)
         for (u32 i = 0; i < fs->sb.table_slots; i++)
             if (fs->tab[i].used == 1 && is_child(fs->tab[i].path, rel)) return E_NOTEMPTY;
-
-    e->used = 2;
+    u32 i = (u32)(e - fs->tab);
+    idx_del(fs, i);
+    if (e->sectors) bm_set(fs, e->lba >> 3, e->sectors >> 3, 0);
+    memset(e, 0, sizeof *e);
+    if (i < fs->hint) fs->hint = i;
     fs->rd.ok = 0;
-    head(fs);
-    return flush_slot(fs, e);
+    memset(fs->cm, 0, sizeof fs->cm);
+    return flush(fs, e);
 }
-const struct fsops slab_ops = {
-    .lookup = s_lookup, .read = s_read, .readdir = s_readdir, .unlink = s_unlink, .mkdir = s_mkdir, .commit = s_commit};
+const struct fsops slab_ops = {.lookup = s_lookup,
+                               .read = s_read,
+                               .write = s_write,
+                               .readdir = s_readdir,
+                               .create = s_create,
+                               .truncate = s_trunc,
+                               .unlink = s_unlink,
+                               .mkdir = s_mkdir,
+                               .close = s_close};

@@ -100,7 +100,7 @@ int vfs_stat(const char *abs, struct vnode *vn) {
     struct mount *m = find_mount(abs, &rel);
     return m ? m->ops->lookup(m, rel, vn) : E_NOENT;
 }
-long vfs_pread(const struct vnode *vn, u32 off, void *buf, usize n) { return vn->mnt->ops->read(vn, off, buf, n); }
+long vfs_pread(const struct vnode *vn, u64 off, void *buf, usize n) { return vn->mnt->ops->read(vn, off, buf, n); }
 static void parent_of(const char *abs, char *out) {
     strlcpy(out, abs, 128);
     char *s = out + strlen(out);

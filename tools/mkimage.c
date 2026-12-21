@@ -1,4 +1,4 @@
-/* mkimage: build a bootable Pebble disk image.
+/* mkimage: build a bootable Pebble disk image (SlabFS v2).
  *   mkimage out.img stage1.bin stage2.bin kernel.bin rootdir                    */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -56,37 +56,33 @@ int main(int argc, char **argv){
 
     uint32_t slots = 512; while (slots < (uint32_t)nitems * 2) slots <<= 1;
     uint32_t table_sectors = slots * SLAB_ENT_SIZE / 512;
-    uint32_t data_lba = align_up(SLAB_TABLE_LBA + table_sectors, 8);
-    uint32_t lba = data_lba;
+    uint32_t data_lba = align_up(SLAB_TABLE_LBA + table_sectors, 8), lba = data_lba;
     struct slab_ent *tab = calloc(slots, sizeof *tab);
-    for (int i = 0; i < nitems; i++) {
-        struct item *it = &items[i]; struct slab_ent e; memset(&e, 0, sizeof e);
-        e.hash = slab_hash(it->path); e.used = 1; e.type = it->dir ? SLAB_T_DIR : SLAB_T_FILE;
-        e.plen = (uint16_t)strlen(it->path); strcpy(e.path, it->path);
-        if (!it->dir) { e.size = it->size; e.sectors = (it->size + 511) / 512; e.lba = lba; lba = align_up(lba + e.sectors, 8); e.reserved = it->size ? slab_crc32(it->data, it->size) : 0;}
-        uint32_t s = e.hash & (slots - 1);
-        while (tab[s].used) s = (s + 1) & (slots - 1);
-        tab[s] = e;
+    for (int i = 0; i < nitems; i++) {                           /* dense table: slot i = item i */
+        struct item *it = &items[i]; struct slab_ent *e = &tab[i];
+        e->hash = slab_hash(it->path); e->used = 1; e->type = it->dir ? SLAB_T_DIR : SLAB_T_FILE;
+        e->plen = (uint16_t)strlen(it->path); strcpy(e->path, it->path);
+        if (!it->dir) {
+            e->size = it->size; e->sectors = align_up((it->size + 511) / 512, 8);
+            if (e->sectors) { e->lba = lba; lba += e->sectors; }
+        }
     }
     uint32_t mb = getenv("PEBBLE_IMG_MB") ? (uint32_t)atoi(getenv("PEBBLE_IMG_MB")) : 16;
-    uint32_t total = align_up(lba, 2048) + 4096;                 /* data + at least 2 MiB of free log space */
+    uint32_t total = align_up(lba, 2048) + 4096;                 /* data + at least 2 MiB free */
     if (total < mb * 2048) total = mb * 2048;
     unsigned char *img = calloc(total, 512);
     memcpy(img, s1, 512); memcpy(img + 512, s2, n2);
     struct slab_super sb; memset(&sb, 0, sizeof sb);
-    sb.magic = SLAB_MAGIC; sb.version = 1; sb.kernel_lba = SLAB_KERNEL_LBA; sb.kernel_sectors = ksec;
-    sb.table_lba = SLAB_TABLE_LBA; sb.table_slots = slots; sb.data_lba = data_lba; sb.total_sectors = total; sb.free_lba = lba;
+    sb.magic = SLAB_MAGIC; sb.version = 2; sb.kernel_lba = SLAB_KERNEL_LBA; sb.kernel_sectors = ksec;
+    sb.table_lba = SLAB_TABLE_LBA; sb.table_slots = slots; sb.data_lba = data_lba; sb.total_sectors = total;
     memcpy(sb.label, "PEBBLE", 6);
     memcpy(img + SLAB_SB_LBA * 512, &sb, sizeof sb);
     memcpy(img + SLAB_KERNEL_LBA * 512, kn, nk);
-    memcpy(img + SLAB_TABLE_LBA * 512, tab, slots * SLAB_ENT_SIZE);
-    for (int i = 0; i < slots; i++) if (tab[i].used && tab[i].type == SLAB_T_FILE) {
-        const struct slab_ent *e = &tab[i];
-        for (int k = 0; k < nitems; k++) if (!strcmp(items[k].path, e->path)) memcpy(img + (size_t)e->lba * 512, items[k].data, e->size);
-    }
+    memcpy(img + SLAB_TABLE_LBA * 512, tab, (size_t)slots * SLAB_ENT_SIZE);
+    for (int i = 0; i < nitems; i++) if (!items[i].dir && tab[i].sectors) memcpy(img + (size_t)tab[i].lba * 512, items[i].data, items[i].size);
     FILE *o = fopen(argv[1], "wb"); if (!o) die("cannot write", argv[1]);
     fwrite(img, 512, total, o); fclose(o);
-    printf("mkimage: %s  %u MiB | kernel %u sect | %d entries / %u slots | data@%u | log head@%u (%u KiB free)\n",
-           argv[1], total / 2048, ksec, nitems, slots, data_lba, lba, (total - lba) / 2);
+    printf("mkimage: %s  %u MiB | kernel %u sect | %d entries / %u slots | data@%u | %u KiB free\n",
+           argv[1], total / 2048, ksec, nitems, slots, data_lba, (total - lba) / 2);
     return 0;
 }

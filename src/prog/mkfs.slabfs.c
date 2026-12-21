@@ -16,7 +16,7 @@ int main(int argc, char **argv) {
     struct slab_super sb;
     memset(&sb, 0, sizeof sb);
     sb.magic = SLAB_MAGIC;
-    sb.version = 1;
+    sb.version = 2;
     sb.kernel_lba = SLAB_KERNEL_LBA;
     sb.table_lba = SLAB_TABLE_LBA;
     sb.table_slots = slots;

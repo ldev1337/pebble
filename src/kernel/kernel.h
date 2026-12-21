@@ -106,14 +106,15 @@ struct vnode;
 struct fobj;
 struct fsops {
     int (*lookup)(struct mount *, const char *rel, struct vnode *out);
-    long (*read)(const struct vnode *, u32 off, void *buf, usize n);
-    long (*write)(struct vnode *, u32 off, const void *buf, usize n);
+    long (*read)(const struct vnode *, u64 off, void *buf, usize n);
+    long (*write)(struct vnode *, u64 off, const void *buf, usize n);
     int (*readdir)(struct mount *, const char *rel, int idx, struct kdirent *d);
     int (*create)(struct mount *, const char *rel, struct vnode *out);
     int (*truncate)(struct vnode *);
     int (*unlink)(struct mount *, const char *rel);
     int (*mkdir)(struct mount *, const char *rel);
     int (*commit)(struct mount *, const char *rel, const void *buf, u32 n); /* write-back on close */
+    void (*close)(struct vnode *);                                          /* last close of a writer */
     char *(*snapshot)(const char *rel, usize *n);                           /* generated files */
 };
 struct mount {
@@ -124,7 +125,7 @@ struct mount {
 };
 struct vnode {
     struct mount *mnt;
-    u32 size;
+    u64 size;
     u32 lba;
     int idx;
     u8 type;
@@ -140,7 +141,7 @@ int vfs_commit(struct mount *m, const char *rel, const void *buf, u32 n);
 int vfs_mount(const char *source, const char *target, const char *type, int flags);
 int vfs_umount(const char *target);
 usize vfs_mountinfo(char *buf, usize cap);
-long vfs_pread(const struct vnode *vn, u32 off, void *buf, usize n);
+long vfs_pread(const struct vnode *vn, u64 off, void *buf, usize n);
 extern const struct fsops slab_ops, ram_ops, proc_ops;
 int slabfs_attach(struct mount *m, int dev);
 void slabfs_detach(struct mount *m);
@@ -155,7 +156,7 @@ struct pipe;
 struct fobj {
     int type, ref, flags;
     struct vnode vn;
-    u32 pos;           /* F_FILE */
+    u64 pos;           /* F_FILE */
     int term;          /* F_TTY */
     struct pipe *pipe; /* F_PIPE_* */
     u8 *buf;

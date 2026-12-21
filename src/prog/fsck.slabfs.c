@@ -32,30 +32,6 @@ static int parent_exists(const struct slab_ent *tab, u32 slots, const char *path
     *s = 0;
     return find_dir(tab, slots, p);
 }
-static int check_crc(int fd, const struct slab_ent *e) {
-    if (!e->reserved || !e->size) return 1;
-    u8 *b = malloc(4096);
-    if (!b) return 0;
-    if (lseek(fd, (long)((u64)e->lba * 512), KSEEK_SET) < 0) {
-        free(b);
-        return 0;
-    }
-    u32 left = e->size, crc = ~0u;
-    int ok = 1;
-    while (left) {
-        u32 n = left > 4096 ? 4096 : left;
-        if (slab_read_exact(fd, b, n)) {
-            ok = 0;
-            break;
-        }
-        crc = slab_crc_upd(crc, b, n);
-        left -= n;
-    }
-    crc = ~crc;
-    if (!crc) crc = 1;
-    free(b);
-    return ok && crc == e->reserved;
-}
 static int extent_cmp(struct extent a, struct extent b) { return a.lba < b.lba ? -1 : a.lba > b.lba ? 1 : 0; }
 static void sift(struct extent *a, u32 root, u32 end) {
     for (;;) {
@@ -78,13 +54,6 @@ static void sort_extents(struct extent *a, u32 n) {
         sift(a, 0, end);
     }
 }
-static int duplicate_path(const struct slab_ent *tab, u32 slots, u32 at) {
-    const struct slab_ent *e = &tab[at];
-    u32 i = e->hash & (slots - 1);
-    for (u32 n = 0; n < slots && tab[i].used; n++, i = (i + 1) & (slots - 1))
-        if (i != at && tab[i].used == 1 && path_valid(&tab[i]) && !strcmp(e->path, tab[i].path)) return 1;
-    return 0;
-}
 int main(int argc, char **argv) {
     if (argc != 2) return die(2, "usage: fsck.slabfs device\n");
     const char *path = argv[1];
@@ -103,15 +72,14 @@ int main(int argc, char **argv) {
     }
     memcpy(&sb, sec, sizeof sb);
     u64 bytes = (u64)sb.table_slots * SLAB_ENT_SIZE, sectors = bytes / 512;
-    if (sb.magic != SLAB_MAGIC || sb.version != 1 || !sb.total_sectors || sb.total_sectors > st.size / 512 ||
-        sb.table_slots < 8 || sb.table_slots > 65536 || (sb.table_slots & (sb.table_slots - 1)) ||
-        sb.table_lba < SLAB_TABLE_LBA || (u64)sb.table_lba + sectors > sb.data_lba || sb.data_lba > sb.total_sectors ||
-        (sb.data_lba & 7)) {
+    if (sb.magic != SLAB_MAGIC || sb.version != 2 || !sb.total_sectors || sb.total_sectors > st.size / 512 ||
+        sb.table_slots < 64 || sb.table_slots > (1u << 26) || (sb.table_slots & (sb.table_slots - 1)) ||
+        sb.table_lba < SLAB_TABLE_LBA || (sb.table_lba & 7) || (u64)sb.table_lba + sectors > sb.total_sectors) {
         close(fd);
         return die(1, "fsck.slabfs: invalid superblock or geometry\n");
     }
     struct slab_ent *tab = malloc((usize)bytes);
-    struct extent *ext = malloc((usize)sb.table_slots * sizeof *ext);
+    struct extent *ext = malloc(((usize)sb.table_slots + 2) * sizeof *ext);
     if (!tab || !ext) {
         free(tab);
         free(ext);
@@ -126,37 +94,28 @@ int main(int argc, char **argv) {
     }
     int files = 0, dirs = 0, errors = 0;
     u32 ne = 0;
+    ext[ne++] = (struct extent){0, SLAB_TABLE_LBA};
+    ext[ne++] = (struct extent){sb.table_lba, (u32)sectors};
     for (u32 i = 0; i < sb.table_slots; i++) {
         struct slab_ent *e = &tab[i];
-        if (e->used > 2) {
+        if (e->used > 1) {
             printf("bad entry %u: invalid state\n", i);
             errors++;
             continue;
         }
-        if (e->used != 1) continue;
+        if (!e->used) continue;
         int ok = path_valid(e) && parent_exists(tab, sb.table_slots, e->path);
         if (e->type == SLAB_T_DIR) {
             if (e->size || e->lba || e->sectors) ok = 0;
             dirs++;
         } else if (e->type == SLAB_T_FILE) {
-            u32 need = (u32)(((u64)e->size + 511) / 512);
-            if (e->sectors != need) ok = 0;
-            if (e->sectors && ((e->lba < sb.data_lba) || (e->lba & 7) || (u64)e->lba + e->sectors > sb.total_sectors))
-                ok = 0;
-            if (e->sectors) ext[ne++] = (struct extent){e->lba, e->sectors};
+            if ((e->sectors & 7) || (e->lba & 7) || e->size > (u64)e->sectors * 512) ok = 0;
+            if (e->sectors && (e->lba < SLAB_TABLE_LBA || (u64)e->lba + e->sectors > sb.total_sectors)) ok = 0;
+            if (ok && e->sectors) ext[ne++] = (struct extent){e->lba, e->sectors};
             files++;
         } else ok = 0;
         if (!ok) {
             printf("bad entry %u: invalid metadata or parent (%s)\n", i, path_valid(e) ? e->path : "invalid path");
-            errors++;
-            continue;
-        }
-        if (e->type == SLAB_T_FILE && !check_crc(fd, e)) {
-            printf("bad checksum: %s\n", e->path);
-            errors++;
-        }
-        if (path_valid(e) && duplicate_path(tab, sb.table_slots, i)) {
-            printf("duplicate path: %s\n", e->path);
             errors++;
         }
     }

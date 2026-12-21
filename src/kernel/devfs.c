@@ -53,7 +53,7 @@ static int d_truncate(struct vnode *v) {
     (void)v;
     return 0;
 }
-static long disk_io(int dev, u32 off, void *b, usize n, int wr) {
+static long disk_io(int dev, u64 off, void *b, usize n, int wr) {
     u8 s512[512], *p = b;
     u32 ss = block_devs[dev].sector_size;
     u8 *s = ss <= sizeof s512 ? s512 : kmalloc(ss);
@@ -87,7 +87,7 @@ static long disk_io(int dev, u32 off, void *b, usize n, int wr) {
     if (s != s512) kfree(s);
     return (long)done;
 }
-static long d_read(const struct vnode *v, u32 off, void *b, usize n) {
+static long d_read(const struct vnode *v, u64 off, void *b, usize n) {
     int d = v->idx;
     if (d == D_NULL) return 0;
     if (d == D_ZERO || d == D_FULL) {
@@ -103,7 +103,7 @@ static long d_read(const struct vnode *v, u32 off, void *b, usize n) {
     if (d >= D_DISK0) return disk_io(d - D_DISK0, off, b, n, 0);
     return d == D_COM1 ? E_INVAL : term_cooked_read(dterm(d), b, n);
 }
-static long d_write(struct vnode *v, u32 off, const void *b, usize n) {
+static long d_write(struct vnode *v, u64 off, const void *b, usize n) {
     int d = v->idx;
     if (d == D_NULL || d == D_ZERO) return (long)n;
     if (d == D_FULL) return E_NOSPC;

@@ -3,7 +3,7 @@
 #include <pebble/kapi.h>
 extern const struct kapi *k;
 struct vnode {
-    u32 size;
+    u64 size;
     u8 type;
 };
 struct fobj {

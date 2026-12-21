@@ -1,18 +1,9 @@
-/* SlabFS on-disk format -- shared by the kernel, the bootloader and tools/mkimage.
- *
- *  LBA 0        MBR / stage 1 (512 B)
- *  LBA 1..16    stage 2 (8 KiB, real->long mode trampoline)
- *  LBA 32       superblock
- *  LBA 64..     kernel image (flat binary, max 896 sectors, loaded at 0x10000)
- *  LBA 1088..   name table: open-addressed hash table of 64-byte entries,
- *               keyed by FNV-1a of the *full path*  (no on-disk directory tree)
- *  data_lba..   file data: every file is ONE contiguous extent, 4 KiB aligned
- *               new/overwritten files are appended at free_lba (log-structured)
- *  entry.used   0 empty, 1 live, 2 tombstone (deleted)
- *
- * Lookup = 1 hash + ~1 probe (table lives in RAM after mount).
- * Read   = 1 ATA command for the whole file. No indirect blocks, no bitmaps.
- */
+/* SlabFS v2 on-disk format -- shared by kernel, bootloader and tools/mkimage.
+ *  LBA 0 MBR | 1..16 stage2 | 32 superblock | 64.. kernel (max 896 sectors, 0x10000)
+ *  table_lba..  dense array of 64-byte entries (full-path names, no directory tree); the table may
+ *               move (it doubles when full), everything else is data
+ *  files: ONE contiguous extent each, 4 KiB aligned/sized; free space = RAM bitmap built at mount
+ *  entry.used: 0 free, 1 live */
 #ifndef SLAB_H
 #define SLAB_H
 #include "../types.h"
@@ -20,7 +11,7 @@
 #define SLAB_MAGIC 0x42414C53u /* "SLAB" */
 #define SLAB_SB_LBA 32
 #define SLAB_KERNEL_LBA 64
-#define SLAB_KERNEL_MAX 896 /* sectors: 0x10000..0x80000 */
+#define SLAB_KERNEL_MAX 896
 #define SLAB_TABLE_LBA 1088
 #define SLAB_ENT_SIZE 64
 #define SLAB_PATH_MAX 40 /* incl. NUL */
@@ -29,27 +20,24 @@
 
 struct slab_super { /* stage2 reads kernel_lba/sectors at +8/+12 */
     u32 magic;
-    u16 version;
+    u16 version; /* 2 */
     u16 flags;
     u32 kernel_lba;
     u32 kernel_sectors;
     u32 table_lba;
-    u32 table_slots; /* power of two */
-    u32 data_lba;
+    u32 table_slots; /* power of two, multiple of 64 */
+    u32 data_lba;    /* informational */
     u32 total_sectors;
     char label[16];
-    u32 free_lba; /* log-structured allocator: next free sector */
+    u32 free_lba; /* unused */
 } __attribute__((packed));
 
 struct slab_ent {
     u32 hash;
-    u8 used;
-    u8 type;
+    u8 used, type;
     u16 plen;
-    u32 lba;  /* absolute first sector */
-    u32 size; /* bytes */
-    u32 sectors;
-    u32 reserved;
+    u64 size;
+    u32 lba, sectors; /* sectors = allocated (multiple of 8) */
     char path[SLAB_PATH_MAX];
 } __attribute__((packed));
 
@@ -63,20 +51,4 @@ static inline u32 slab_hash(const char *s) {
     }
     return h ? h : 1;
 }
-static inline u32 slab_crc_upd(u32 c, const void *p, u32 n) {
-    static const u32 T[16] = {0,          0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4,
-                              0x4DB26158, 0x5005713C, 0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C,
-                              0x9B64C2B0, 0x86D3D2D4, 0xA00AE278, 0xBDBDF21C};
-    const u8 *b = p;
-    while (n--) {
-        c ^= *b++;
-        c = (c >> 4) ^ T[c & 15];
-        c = (c >> 4) ^ T[c & 15];
-    }
-    return c;
-}
-static inline u32 slab_crc32(const void *p, u32 n) {
-    u32 c = ~slab_crc_upd(~0u, p, n);
-    return c ? c : 1;
-} /* 0 = "no checksum" (old images) */
 #endif

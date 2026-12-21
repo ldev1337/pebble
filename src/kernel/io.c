@@ -1,7 +1,7 @@
 #include "kernel.h"
-/* File objects shared by fd tables: tty, file, pipe, memory buffer (also the write-back buffer for
- * files saved to SlabFS), null. Reference counted; pipes track reader/writer counts for EOF/EPIPE.
- */
+/* File objects shared by fd tables: tty, file, pipe, memory buffer (snapshot files such as /proc, and
+ * the write-back buffer for filesystems that only implement .commit), null. Reference counted; pipes
+ * track reader/writer counts for EOF/EPIPE. Positions are u64 (files are unlimited in size). */
 struct pipe {
     u8 buf[4096];
     unsigned r, w, n;
@@ -24,7 +24,7 @@ struct fobj *fo_ref(struct fobj *f) {
     f->ref++;
     return f;
 }
-static int fo_commit(struct fobj *f) { /* write a SlabFS buffer back; once only */
+static int fo_commit(struct fobj *f) { /* write a buffer back; once only */
     if (!f->commit) return 0;
     int r = vfs_commit(f->vn.mnt, f->commit, f->buf, f->size);
     if (r) klog("save %s: %s\n", f->commit, kstrerror(r));
@@ -46,6 +46,9 @@ void fo_put(struct fobj *f) {
         fo_commit(f);
         kfree(f->buf);
         break;
+    case F_FILE: /* last close of a writer: let the filesystem trim and persist metadata */
+        if ((f->flags & O_WRONLY) && f->vn.mnt && f->vn.mnt->ops->close) f->vn.mnt->ops->close(&f->vn);
+        break;
     }
     f->ref = 0;
     f->type = F_NONE;
@@ -56,14 +59,14 @@ long fo_read(struct fobj *f, void *buf, usize n) {
     case F_FILE: {
         if (f->vn.type == KT_DIR) return E_ISDIR;
         long r = vfs_pread(&f->vn, f->pos, buf, n);
-        if (r > 0) f->pos += (u32)r;
+        if (r > 0) f->pos += (u64)r;
         return r;
     }
     case F_MEM: {
         if (f->pos >= f->size) return 0;
-        if (n > f->size - f->pos) n = f->size - f->pos;
+        if (n > f->size - f->pos) n = (usize)(f->size - f->pos);
         memcpy(buf, f->buf + f->pos, n);
-        f->pos += (u32)n;
+        f->pos += n;
         return (long)n;
     }
     case F_PIPE_R: {
@@ -93,7 +96,7 @@ long fo_write(struct fobj *f, const void *buf, usize n) {
     case F_FILE: {
         if (!f->vn.mnt->ops->write) return E_ROFS;
         long r = f->vn.mnt->ops->write(&f->vn, f->pos, buf, n);
-        if (r > 0) f->pos += (u32)r;
+        if (r > 0) f->pos += (u64)r;
         return r;
     }
     case F_MEM: {
@@ -208,25 +211,25 @@ int io_pipe(int fds[2]) {
 long io_seek(int fd, long off, int whence) {
     struct fobj *f = fdget(fd);
     if (!f) return E_BADF;
-    long base = 0;
+    long base = 0, mx = (long)(~0UL >> 1);
     if (f->type == F_FILE) {
         if (f->vn.type == KT_DIR) return E_ISDIR;
-        if (whence == KSEEK_END) base = f->vn.size;
-        else if (whence == KSEEK_CUR) base = f->pos;
+        if (whence == KSEEK_END) base = f->vn.size > (u64)mx ? mx : (long)f->vn.size;
+        else if (whence == KSEEK_CUR) base = f->pos > (u64)mx ? mx : (long)f->pos;
         else if (whence != KSEEK_SET) return E_INVAL;
     } else if (f->type == F_MEM) {
         if (whence == KSEEK_END) base = f->size;
-        else if (whence == KSEEK_CUR) base = f->pos;
+        else if (whence == KSEEK_CUR) base = (long)f->pos;
         else if (whence != KSEEK_SET) return E_INVAL;
     } else return E_INVAL;
     long pos;
     if (whence == KSEEK_SET) pos = off;
     else {
-        if ((off > 0 && off > 0xffffffffL - base) || (off < 0 && off < -base)) return E_INVAL;
+        if ((off > 0 && off > mx - base) || (off < 0 && off < -base)) return E_INVAL;
         pos = base + off;
     }
-    if (pos < 0 || (unsigned long)pos > 0xffffffffUL) return E_INVAL;
-    f->pos = (u32)pos;
+    if (pos < 0) return E_INVAL;
+    f->pos = (u64)pos;
     return pos;
 }
 void io_init(void) {
