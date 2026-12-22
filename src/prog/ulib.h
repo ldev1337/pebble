@@ -6,9 +6,7 @@ struct vnode {
     u64 size;
     u8 type;
 };
-struct fobj {
-    int fd, refs, own;
-};
+struct fobj { int fd, refs, own; };
 #define printf(...) k->printf(__VA_ARGS__)
 #define puts(s) k->puts(s)
 #define putchar(c) k->putc(c)
@@ -134,9 +132,7 @@ static inline u64 clock_khz(void) { return k->clock_khz(); }
 static inline void yield(void) { k->yield(); }
 /* nanosleep: rem is never filled (sleeps are not interruptible); MSEC(n) = timespec for n
  * milliseconds */
-struct timespec {
-    long tv_sec, tv_nsec;
-};
+struct timespec { long tv_sec, tv_nsec; };
 #define MSEC(n) (&(struct timespec){(n) / 1000, (n) % 1000 * 1000000L})
 static inline int nanosleep(const struct timespec *req, struct timespec *rem) {
     (void)rem;

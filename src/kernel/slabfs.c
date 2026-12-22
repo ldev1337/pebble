@@ -13,9 +13,7 @@ struct slabfs {
     u32 *bk, *nx, *bm; /* hash buckets / chain (slot+1), slab bitmap */
     u32 mask, nslab, hint;
     int dev;
-    struct {
-        u32 lba, len;
-    } cm[CB];
+    struct { u32 lba, len; } cm[CB];
     u8 *cd;
     struct {
         char dir[SLAB_PATH_MAX];

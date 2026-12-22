@@ -1,9 +1,7 @@
 #include "dma.h"
 #include "kernel.h"
 #define TMO 5000000u
-struct hba_port {
-    u32 clb, clbu, fb, fbu, is, ie, cmd, r0, tfd, sig, ssts, sctl, serr, sact, ci, r1[17];
-} __attribute__((packed));
+struct hba_port { u32 clb, clbu, fb, fbu, is, ie, cmd, r0, tfd, sig, ssts, sctl, serr, sact, ci, r1[17]; } __attribute__((packed));
 struct hba_mem {
     u32 cap, ghc, is, pi, r[60];
     struct hba_port ports[32];
@@ -16,9 +14,7 @@ struct hba_cmd_tbl { /* one PRD: the identity-mapped buffer is physically contig
     u8 cfis[64], acmd[16], r[48];
     u32 dba, dbau, pr, dbc;
 } __attribute__((packed));
-struct fis_h2d {
-    u8 type, pm_c, cmd, featl, lba0, lba1, lba2, dev, lba3, lba4, lba5, feath, cntl, cnth, icc, ctrl, r[4];
-} __attribute__((packed));
+struct fis_h2d { u8 type, pm_c, cmd, featl, lba0, lba1, lba2, dev, lba3, lba4, lba5, feath, cntl, cnth, icc, ctrl, r[4]; } __attribute__((packed));
 struct ahci_dev {
     volatile struct hba_port *p;
     struct hba_cmd_hdr *clb;

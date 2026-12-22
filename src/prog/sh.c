@@ -481,9 +481,7 @@ static int fnm(const char *p, const char *s) {
     }
     return !*s;
 }
-struct gs {
-    char comp[64], np[200], ab[128], lit[64];
-};
+struct gs { char comp[64], np[200], ab[128], lit[64]; };
 static void glob_rec(const char *prefix, const char *pat, struct vec *found) {
     if (!*pat) {
         if (prefix[0]) vpush(found, dups(prefix));
@@ -1008,9 +1006,7 @@ static int loop_tick(struct shell *sh) {
     return term_intr_take(sh->term);
 }
 
-struct iov {
-    struct fobj *f[3];
-};
+struct iov { struct fobj *f[3]; };
 static void iov_release(struct iov *io) {
     for (int i = 0; i < 3; i++)
         if (io->f[i]) {
@@ -1109,9 +1105,7 @@ static int spawn_sh(const char *path, char **argv, struct iov *io, int pgid, con
     }
     return pid;
 }
-struct sa {
-    char path[128], shp[20], *av[20];
-};
+struct sa { char path[128], shp[20], *av[20]; };
 static int spawn_argv_(struct shell *sh, int argc, char **argv, struct iov *io, int pgid, struct sa *s) {
     char *path = s->path, *shp = s->shp, **av = s->av;
     int n = 0;
@@ -1202,9 +1196,7 @@ static void expand_cmd(struct shell *sh, struct node *c, struct vec *av) {
     free(av->v);
     *av = nv;
 }
-struct saved {
-    char *k, *v;
-};
+struct saved { char *k, *v; };
 static struct saved *assign_temp(struct shell *sh, struct word *a, int *np) {
     int cnt = 0, n = 0;
     *np = 0;
@@ -1518,9 +1510,7 @@ static void hist_add(struct shell *sh, const char *l) {
     free(sh->hist[idx]);
     if ((sh->hist[idx] = dups(l))) sh->hist_n++;
 }
-struct cs {
-    char cand[64][44], dirpart[128], prefix[44], nw[200], ab[128];
-};
+struct cs { char cand[64][44], dirpart[128], prefix[44], nw[200], ab[128]; };
 static NOINL int complete(struct shell *sh, char *buf, int *len, int *curp, int max) {
     if (*curp != *len) return 0;
     int ws = *len, first = 1, n = 0, res = 0;

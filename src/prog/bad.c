@@ -7,9 +7,7 @@ typedef struct {
     u16 f, s;
     u8 n;
 } Cell;
-typedef struct {
-    i8 dx, dy;
-} MV;
+typedef struct { i8 dx, dy; } MV;
 struct input {
     int fd, error;
     usize pos, len;
@@ -465,30 +463,30 @@ int main(int argc, char **argv) {
     u8 *cur = 0, *p1 = 0, *p1_mc = 0, *cur_u32 = 0, *prev_u32 = 0, *cur_u16 = 0, *prev_u16 = 0;
     MV *cur_mv = 0;
     struct timespec deadline;
-    if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "--cp437"))) return die(2, "usage: bad4 file.bad [--cp437]\n");
+    if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "--cp437"))) return die(2, "usage: bad file.bad [--cp437]\n");
     fd = open(argv[1], O_RDONLY);
     if (fd < 0) return errfile("bad4", argv[1], fd), 1;
     int hr = read_exact(fd, hdr, sizeof hdr);
     if (hr <= 0) {
         if (hr < 0) errfile("bad4", argv[1], hr);
-        else die(1, "bad4: truncated header\n");
+        else die(1, "bad: truncated header\n");
         rc = 1;
         goto done;
     }
     if (memcmp(hdr, "BAD4", 4)) {
-        rc = die(1, "bad4: not a BAD4 file\n");
+        rc = die(1, "bad: not a BAD4 file\n");
         goto done;
     }
     W = (int)rd16(hdr + 4);
     H = (int)rd16(hdr + 6);
     u32 fps_milli = rd32(hdr + 8), frames = rd32(hdr + 12);
     if (!W || !H || !fps_milli || !frames) {
-        rc = die(1, "bad4: invalid BAD4 header\n");
+        rc = die(1, "bad: invalid BAD4 header\n");
         goto done;
     }
     tty_size(&w, &h);
     if (w < TW || h < TROWS) {
-        printf("bad4 needs an 80x24 terminal (have %dx%d); use a full pane.\n", w, h);
+        printf("bad needs an 80x24 terminal (have %dx%d); use a full pane.\n", w, h);
         rc = 1;
         goto done;
     }
@@ -508,7 +506,7 @@ int main(int argc, char **argv) {
     prev_u16 = calloc(sb_n, 1);
     cur_mv = calloc(mb_n, sizeof *cur_mv);
     if (!cur || !p1 || !p1_mc || !cur_u32 || !prev_u32 || !cur_u16 || !prev_u16 || !cur_mv) {
-        rc = die(1, "bad4: out of memory\n");
+        rc = die(1, "bad: out of memory\n");
         goto done;
     }
     init_tables();

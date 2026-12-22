@@ -1,7 +1,5 @@
 #include "slabutil.h"
-struct extent {
-    u32 lba, sectors;
-};
+struct extent { u32 lba, sectors; };
 static int path_valid(const struct slab_ent *e) {
     if (!e->plen || e->plen >= SLAB_PATH_MAX || e->path[0] != '/' || e->path[e->plen] || e->hash != slab_hash(e->path)) return 0;
     for (u32 i = 0; i < e->plen; i++)
