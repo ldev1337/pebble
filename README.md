@@ -1,41 +1,92 @@
-# Pebble Unix-like mounts and SlabFS tools
+# Pebble
 
-This source overlay targets `ldev1337/pebble` `main` as inspected on 2026-12-20.
+A tiny freestanding x86_64 OS in C and assembly: BIOS boot, preemptive single-core kernel, Unix-like shell and utilities.
 
-## Contents
+**No memory protection:** programs run in ring 0 in one shared address space. Many faults only kill the offending program, but a buggy program can corrupt the system.
 
-- Complete replacement: `src/kernel/vfs.c`, `src/kernel/slabfs.c`
-- New commands: `mount`, `umount`, `mkfs.slabfs`, `fsck.slabfs`
-- Shared userland helper: `src/prog/slabutil.h`
-- `apply.py`: copies the replacement/new files and applies the smaller integration edits to the existing KAPI, kernel header, I/O, API, procfs, Makefile, image builder, host-test harness, and README.
+## Build and run
 
-## Apply
-
-Extract this archive, `cd` to the root of your Pebble checkout, then run:
+Needs GCC, binutils, make and a host C compiler. QEMU is optional.
 
 ```sh
-python3 /path/to/pebble-unix-mounts/apply.py
+make            # build/pebble.img
+make run        # QEMU, IDE disk, serial on stdio
+make run-nox    # curses display
+make run-ahci   # SATA/AHCI
+make run-nvme   # NVMe
+make run-mixed  # several NVMe, SATA and IDE disks
 make clean
-make -j2
-make test
 ```
 
-The script checks each expected source fragment before changing it. If it finds a mismatch, it stops rather than silently making a partial edit. Commit or back up your checkout before applying.
+Run targets boot a copy at `/dev/shm/pebble/pebble.img`. Guest writes go to that copy, which is overwritten after the image is rebuilt and removed by `make clean`.
 
-## Semantics
+## First boot
 
-- Dynamic mount table, longest-prefix path routing, and per-mount SlabFS state.
-- Supports `slabfs` on `/dev/diskN`; built-in `/`, `/tmp`, `/proc`, and `/dev` mounts cannot be unmounted.
-- Mountpoints must already exist and be directories. A mounted device cannot be mounted twice.
-- `-o ro` denies writes. Unmount rejects open descriptors, descendant mounts, and processes whose CWD is under the mountpoint.
-- `/proc/mounts` reports source, target, filesystem, and ro/rw state.
-- `mkfs.slabfs` preserves sectors before the SlabFS name table and writes the superblock last. It refuses mounted devices.
-- `fsck.slabfs` is read-only and checks metadata, path/parent validity, extent bounds/overlap, and stored CRCs. It does not repair.
+The shell's `PATH` is `/bin`, but programs ship in `/os/prog`. Install them once:
 
-## Scope
+```sh
+source /home/setup.sh
+```
 
-This is a focused SlabFS implementation, not a generic Linux VFS port. It does not implement partition parsing, arbitrary filesystem drivers, bind mounts, remounting, permissions, or `mount -a`/fstab. The mount table is fixed-capacity (16 entries). Paths retain Pebble's existing 39-character SlabFS limit.
+## Features
 
-## Verification status
+- **Kernel:** processes, threads, semaphores, pipes, preemptive round-robin scheduling.
+- **Terminals:** 7 full-screen virtual terminals, switched with F1-F7 (PS/2 keyboard). There are no split panes.
+- **Input/output:** VGA text, PS/2 keyboard, COM1.
+- **Storage:** ATA (PIO/DMA), AHCI, NVMe.
+- **Programs:** position-independent ELF64, calling the kernel through a function table (`include/pebble/kapi.h`, v8).
 
-The archive was assembled from the GitHub `main` source inspected for this task. This environment did not have a resolvable GitHub clone or a local Pebble checkout, so the integrated tree has **not** been compiled or boot-tested here. Run the build and tests above before using it on disk images. Do not run `mkfs.slabfs` against a disk containing data you need; it is destructive to the selected device's SlabFS metadata region and file data layout.
+## Shell
+
+- `|`, `&&`, `||`, `;`, `&`, `!`, `( )`, `{ }`
+- `if`, `while`, `until`, `for`
+- Redirection of fds 0-2, including `2>&1`
+- Variables, `${VAR:-default}`, `$(cmd)`, backticks, `$((expr))`, globs, `~`
+- Aliases, history, tab completion, job listing, `source`
+- No functions, `case`, `break`/`continue`, here-documents or `exit`
+
+Run `help` for builtins. `/etc/profile` runs when a shell starts.
+
+## Programs
+
+- **Files and text:** `cp mv mkdir rm touch head tail wc grep sort uniq tr tee printf hexdump edit`
+- **System:** `ps top free uptime mount umount mkfs.slabfs fsck.slabfs peb`
+- **Demos and tests:** `hello args fib seq yes sleep calc tdemo spin bench crash vfstest tetris life bad`
+- **Raw memory:** `peek poke`
+
+## Filesystems
+
+| Mount | Type | Notes |
+|---|---|---|
+| `/` | SlabFS v3 | persistent; one contiguous extent per file |
+| `/tmp` | ramfs | volatile; 128 entries, 4 MiB per file |
+| `/proc` | procfs | read-only |
+| `/dev` | devfs | includes raw disks `/dev/diskN` |
+
+- SlabFS paths are limited to 207 characters. Symlinks are supported.
+- `mount` accepts only SlabFS on `/dev/diskN`, with `ro` or `rw`.
+- `mkfs.slabfs` **destroys** the filesystem on the target disk.
+
+## Layout
+
+```
+src/boot      BIOS stages
+src/arch      x86_64 code
+src/platform  PC drivers
+src/kernel    scheduler, memory, VFS, terminals
+src/prog      shell and programs
+include       shared ABI and on-disk format
+linker        linker scripts
+rootfs        initial disk contents
+tools         image builder, formatter
+tests         command fixtures and checks
+```
+
+## Testing
+
+The Makefile has no `test` target. Inside Pebble, after first boot:
+
+```sh
+vfstest
+source /home/tests/run.sh
+```
