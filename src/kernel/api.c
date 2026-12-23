@@ -219,7 +219,7 @@ static long w_seek(int fd, long off, int whence) {
 static int w_mount(const char *src, const char *target, const char *type, int flags) {
     ENTER;
     char s[KPATH_MAX], t[KPATH_MAX];
-    int r = abs_(src, s);
+    int r = *target == '/' ? abs_(src, s) : E_INVAL;
     if (!r) r = abs_(target, t);
     if (!r) r = vfs_mount(s, t, type, flags);
     LEAVE;

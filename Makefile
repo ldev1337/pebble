@@ -30,6 +30,7 @@ PBIN    := $(addprefix $(B)/prog/,$(PROGS))
 STK_peb := 8192
 STK_cp := 12288
 STK_mv := 12288
+STK_sh := 12288
 stk     = $(if $(STK_$(1)),-z stack-size=$(STK_$(1)))
 
 all: $(B)/pebble.img

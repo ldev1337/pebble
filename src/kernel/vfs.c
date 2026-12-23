@@ -109,7 +109,7 @@ static int resolve_link(const char *abs, char *out, usize outsz, struct mount **
         if (r || vn.type != KT_LINK || !m->ops->readlink) {
             if (out && outsz) strlcpy(out, cur, outsz);
             if (om) *om = m;
-            if (orel) *orel = rel;
+            if (orel) find_mount(out, orel);
             if (ovn) *ovn = vn;
             return r;
         }
@@ -309,13 +309,13 @@ int vfs_mount(const char *source, const char *target, const char *type, int flag
     if (dev < 0) return dev;
     if (block_devs[dev].sector_size != 512) return E_INVAL;
     if (!(flags & MNT_RDONLY) && !block_devs[dev].ops->write) return E_ROFS;
-    for (int i = 0; i < NMOUNT; i++)
-        if (mounts[i].active)
-            if (!strcmp(mounts[i].path, target) || mounts[i].dev == dev) return E_BUSY;
     struct vnode vn;
     int r = vfs_stat(target, &vn);
     if (r) return r;
     if (vn.type != KT_DIR) return E_NOTDIR;
+    for (int i = 0; i < NMOUNT; i++)
+        if (mounts[i].active)
+            if (!strcmp(mounts[i].path, target) || mounts[i].dev == dev) return E_BUSY;
     struct mount *m = new_mount(target, source, &slab_ops, dev, flags, 0);
     if (!m) return E_NOSPC;
     r = slabfs_attach(m, dev);

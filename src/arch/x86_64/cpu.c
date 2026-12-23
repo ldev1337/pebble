@@ -19,15 +19,6 @@ void arch_init(void) {
                      "movw $0x10, %%ax\n\tmovw %%ax, %%ds\n\tmovw %%ax, %%es\n\tmovw %%ax, %%ss\n\t"
                      "xorl %%eax, %%eax\n\tmovw %%ax, %%fs\n\tmovw %%ax, %%gs\n" ::
                          : "rax", "memory");
-    /* enable x87 + SSE for userspace ports (picolibc/git) */
-    __asm__ volatile("mov %%cr0, %%rax\n\t"
-                     "and $~0x04, %%rax\n\t" /* clear EM */
-                     "or  $0x02, %%rax\n\t"  /* set MP */
-                     "mov %%rax, %%cr0\n\t"
-                     "mov %%cr4, %%rax\n\t"
-                     "or  $0x600, %%rax\n\t" /* set OSFXSR | OSXMMEXCPT */
-                     "mov %%rax, %%cr4" ::
-                         : "rax");
     trap_init();
     clock_init();
 }
