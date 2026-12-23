@@ -65,7 +65,7 @@ int vfs_init(void) {
     return 0;
 }
 int vfs_abspath(const char *cwd, const char *p, char *out, usize n) {
-    char tmp[256];
+    char tmp[KPATH_MAX * 2];
     if (*p == '/') strlcpy(tmp, p, sizeof tmp);
     else ksnprintf(tmp, sizeof tmp, "%s/%s", cwd, p);
     usize o = 0;
@@ -81,7 +81,7 @@ int vfs_abspath(const char *cwd, const char *p, char *out, usize n) {
             while (o > 0 && out[o - 1] != '/') o--;
             if (o) o--;
         } else {
-            if (o + 1 + l + 1 > n) return E_INVAL;
+            if (o + 1 + l + 1 > n) return E_NAMETOOLONG;
             out[o++] = '/';
             memcpy(out + o, s, l);
             o += l;
@@ -92,14 +92,48 @@ int vfs_abspath(const char *cwd, const char *p, char *out, usize n) {
     out[o] = 0;
     return 0;
 }
-int vfs_stat(const char *abs, struct vnode *vn) {
+int vfs_lstat(const char *abs, struct vnode *vn) {
     const char *rel;
     struct mount *m = find_mount(abs, &rel);
     return m ? m->ops->lookup(m, rel, vn) : E_NOENT;
 }
+static int resolve_link(const char *abs, char *out, usize outsz, struct mount **om, const char **orel, struct vnode *ovn) {
+    char cur[KPATH_MAX];
+    strlcpy(cur, abs, sizeof cur);
+    for (int depth = 0; depth < 8; depth++) {
+        const char *rel;
+        struct mount *m = find_mount(cur, &rel);
+        if (!m) return E_NOENT;
+        struct vnode vn;
+        int r = m->ops->lookup(m, rel, &vn);
+        if (r || vn.type != KT_LINK || !m->ops->readlink) {
+            if (out && outsz) strlcpy(out, cur, outsz);
+            if (om) *om = m;
+            if (orel) *orel = rel;
+            if (ovn) *ovn = vn;
+            return r;
+        }
+        char tgt[KPATH_MAX];
+        long lr = m->ops->readlink(m, rel, tgt, sizeof tgt - 1);
+        if (lr < 0) return (int)lr;
+        tgt[lr] = 0;
+        char base[KPATH_MAX];
+        strlcpy(base, cur, sizeof base);
+        char *s = base + strlen(base);
+        while (s > base && *s != '/') s--;
+        if (s == base) {
+            base[0] = '/';
+            base[1] = 0;
+        } else *s = 0;
+        r = vfs_abspath(base, tgt, cur, sizeof cur);
+        if (r) return r;
+    }
+    return E_LOOP;
+}
+int vfs_stat(const char *abs, struct vnode *vn) { return resolve_link(abs, 0, 0, 0, 0, vn); }
 long vfs_pread(const struct vnode *vn, u64 off, void *buf, usize n) { return vn->mnt->ops->read(vn, off, buf, n); }
 static void parent_of(const char *abs, char *out) {
-    strlcpy(out, abs, 128);
+    strlcpy(out, abs, KPATH_MAX);
     char *s = out + strlen(out);
     while (s > out && *s != '/') s--;
     if (s == out) {
@@ -108,13 +142,25 @@ static void parent_of(const char *abs, char *out) {
     } else *s = 0;
 }
 int vfs_open(const char *abs, int flags, struct fobj **out) {
+    char res[KPATH_MAX];
     const char *rel;
-    struct mount *m = find_mount(abs, &rel);
-    if (!m) return E_NOENT;
-    int wr = (flags & O_WRONLY) != 0;
-    if (wr && (m->flags & MNT_RDONLY)) return E_ROFS;
+    struct mount *m;
     struct vnode vn;
-    int r = m->ops->lookup(m, rel, &vn);
+    int r;
+    if (flags & O_NOFOLLOW) {
+        strlcpy(res, abs, sizeof res);
+        m = find_mount(res, &rel);
+        if (!m) return E_NOENT;
+        r = m->ops->lookup(m, rel, &vn);
+        if (!r && vn.type == KT_LINK) return E_LOOP;
+    } else {
+        r = resolve_link(abs, res, sizeof res, &m, &rel, &vn);
+        if (!m) return E_NOENT;
+        if (r == E_LOOP) return E_LOOP;
+    }
+    int wr = (flags & (O_WRONLY | O_RDWR)) != 0;
+    if (wr && (m->flags & MNT_RDONLY)) return E_ROFS;
+    if (!r && (flags & O_CREAT) && (flags & O_EXCL)) return E_EXIST;
     struct fobj *f;
     if (m->ops->snapshot) {
         if (wr) return E_ROFS;
@@ -150,7 +196,7 @@ int vfs_open(const char *abs, int flags, struct fobj **out) {
         return 0;
     }
     if (m->ops->commit) {
-        char par[128];
+        char par[KPATH_MAX];
         struct vnode pv;
         parent_of(abs, par);
         if (r && (vfs_stat(par, &pv) || pv.type != KT_DIR)) return E_NOENT;
@@ -190,14 +236,14 @@ int vfs_open(const char *abs, int flags, struct fobj **out) {
         if (r) return r;
     }
     if ((flags & O_TRUNC) && m->ops->truncate) {
-        r = m->ops->truncate(&vn);
+        r = m->ops->truncate(&vn, 0);
         if (r) return r;
         vn.size = 0;
     }
     f = fo_new(F_FILE);
     if (!f) return E_NFILE;
     f->vn = vn;
-    f->flags = O_WRONLY;
+    f->flags = flags & (O_RDONLY | O_WRONLY | O_RDWR | O_APPEND);
     f->pos = (flags & O_APPEND) ? vn.size : 0;
     *out = f;
     return 0;
@@ -221,13 +267,42 @@ int vfs_unlink(const char *abs) {
     if (m->flags & MNT_RDONLY) return E_ROFS;
     return m->ops->unlink ? m->ops->unlink(m, rel) : E_ROFS;
 }
+int vfs_rename(const char *oldabs, const char *newabs) {
+    const char *orel, *nrel;
+    struct mount *om = find_mount(oldabs, &orel);
+    struct mount *nm = find_mount(newabs, &nrel);
+    if (!om || !nm) return E_NOENT;
+    if (om != nm) return E_EXDEV;
+    if (om->flags & MNT_RDONLY) return E_ROFS;
+    return om->ops->rename ? om->ops->rename(om, orel, nrel) : E_ROFS;
+}
+int vfs_chmod(const char *abs, u32 mode) {
+    const char *rel;
+    struct mount *m = find_mount(abs, &rel);
+    if (!m) return E_NOENT;
+    if (m->flags & MNT_RDONLY) return E_ROFS;
+    return m->ops->chmod ? m->ops->chmod(m, rel, mode) : E_ROFS;
+}
+int vfs_symlink(const char *target, const char *linkabs) {
+    const char *rel;
+    struct mount *m = find_mount(linkabs, &rel);
+    if (!m) return E_NOENT;
+    if (m->flags & MNT_RDONLY) return E_ROFS;
+    return m->ops->symlink ? m->ops->symlink(m, target, rel) : E_ROFS;
+}
+long vfs_readlink(const char *abs, char *buf, usize n) {
+    const char *rel;
+    struct mount *m = find_mount(abs, &rel);
+    if (!m) return E_NOENT;
+    return m->ops->readlink ? m->ops->readlink(m, rel, buf, n) : E_INVAL;
+}
 int vfs_commit(struct mount *m, const char *rel, const void *buf, u32 n) {
     if (!m || !m->active) return E_NOENT;
     if (m->flags & MNT_RDONLY) return E_ROFS;
     return m->ops->commit ? m->ops->commit(m, rel, buf, n) : E_ROFS;
 }
 int vfs_mount(const char *source, const char *target, const char *type, int flags) {
-    if (!source || !target || !type || target[0] != '/' || strlen(target) >= 128) return E_INVAL;
+    if (!source || !target || !type || target[0] != '/' || strlen(target) >= KPATH_MAX) return E_INVAL;
     if (strcmp(type, "slabfs") || (flags & ~MNT_RDONLY)) return E_INVAL;
     if (!strcmp(target, "/")) return E_BUSY;
     int dev = disk_number(source);

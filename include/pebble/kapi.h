@@ -6,15 +6,18 @@
 #include "../types.h"
 #include <stddef.h>
 
-#define KAPI_VERSION 7
+#define KAPI_VERSION 8
+#define KPATH_MAX 256
 
 enum {
-    E_NOENT = -2,   E_SRCH = -3,      E_IO = -5,      E_NOEXEC = -8,  E_BADF = -9,    E_NOMEM = -12,  E_BUSY = -16,
-    E_EXIST = -17,  E_NOTDIR = -20,   E_ISDIR = -21,  E_INVAL = -22,  E_NFILE = -23,  E_NOSPC = -28,  E_ROFS = -30,
-    E_PIPE = -32,   E_NOTEMPTY = -39
+    E_NOENT = -2,   E_SRCH = -3,    E_IO = -5,      E_NOEXEC = -8,   E_BADF = -9,          E_NOMEM = -12,
+    E_BUSY = -16,   E_EXIST = -17,  E_EXDEV = -18,  E_NOTDIR = -20,  E_ISDIR = -21,        E_INVAL = -22,
+    E_NFILE = -23,  E_NOSPC = -28,  E_ROFS = -30,   E_PIPE = -32,    E_NAMETOOLONG = -36,  E_NOTEMPTY = -39,
+    E_LOOP = -40
 };
 enum {
-    O_RDONLY = 0,  O_WRONLY = 1,  O_CREAT = 0x40,  O_TRUNC = 0x200,  O_APPEND = 0x400,  KT_FILE = 1,  KT_DIR = 2
+    O_RDONLY = 0,     O_WRONLY = 1,      O_RDWR = 2,   O_CREAT = 0x40,  O_EXCL = 0x80,  O_NOFOLLOW = 0x100,
+    O_TRUNC = 0x200,  O_APPEND = 0x400,  KT_FILE = 1,  KT_DIR = 2,      KT_LINK = 3
 };
 enum {
     KEY_UP = 0x100,   KEY_DOWN = 0x101,  KEY_LEFT = 0x102,  KEY_RIGHT = 0x103,  KEY_HOME = 0x104,  KEY_END = 0x105,
@@ -26,12 +29,16 @@ enum {
 };
 
 struct kdirent {
-    char name[40];
+    char name[128];
     u32 size;
     u8 type;
 };
 struct kstat {
     u64 size;
+    u64 mtime;
+    u64 ctime;
+    u32 ino;
+    u32 mode;
     u8 type;
 };
 struct kapi {
@@ -88,5 +95,15 @@ struct kapi {
     long (*seek)(int fd, long offset, int whence);
     int (*mount)(const char *source, const char *target, const char *type, int flags);
     int (*umount)(const char *target);
+    /* KAPI v8 additions (POSIX basics) */
+    int (*fstat)(int fd, struct kstat *st);
+    int (*lstat)(const char *path, struct kstat *st);
+    int (*rename)(const char *oldpath, const char *newpath);
+    int (*chmod)(const char *path, u32 mode);
+    int (*symlink)(const char *target, const char *linkpath);
+    long (*readlink)(const char *path, char *buf, usize n);
+    int (*ftruncate)(int fd, u64 size);
+    int (*fsync)(int fd);
+    u64 (*time)(void); /* Unix epoch seconds */
 };
 #endif

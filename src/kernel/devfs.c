@@ -27,14 +27,14 @@ static u32 dsize(int d) {
 }
 static int d_lookup(struct mount *m, const char *rel, struct vnode *o) {
     if (rel[0] == '/' && !rel[1]) {
-        *o = (struct vnode){m, 0, 0, -1, KT_DIR};
+        *o = (struct vnode){m, 0, 0, 0, 0, 1, 0755, -1, KT_DIR};
         return 0;
     }
     char nm[16];
     for (int i = 0; i < ND; i++) {
         dname(i, nm, sizeof nm);
         if (!strcmp(rel + 1, nm)) {
-            *o = (struct vnode){m, dsize(i), 0, i, KT_FILE};
+            *o = (struct vnode){m, dsize(i), 0, 0, 0, (u32)(i + 2), 0666, i, KT_FILE};
             return 0;
         }
     }
@@ -49,8 +49,9 @@ static int d_readdir(struct mount *m, const char *rel, int idx, struct kdirent *
     d->type = KT_FILE;
     return 0;
 }
-static int d_truncate(struct vnode *v) {
+static int d_truncate(struct vnode *v, u64 size) {
     (void)v;
+    (void)size;
     return 0;
 }
 static long disk_io(int dev, u64 off, void *b, usize n, int wr) {

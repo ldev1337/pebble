@@ -15,13 +15,14 @@ int main(int argc, char **argv) {
     struct slab_super sb;
     memset(&sb, 0, sizeof sb);
     sb.magic = SLAB_MAGIC;
-    sb.version = 2;
+    sb.version = SLAB_VERSION;
     sb.kernel_lba = SLAB_KERNEL_LBA;
     sb.table_lba = SLAB_TABLE_LBA;
     sb.table_slots = slots;
     sb.data_lba = data;
     sb.total_sectors = total;
     sb.free_lba = data;
+    sb.next_ino = 2;
     memcpy(sb.label, label, strlen(label));
     u8 zero[512] = {0};
     if (lseek(fd, (long)SLAB_TABLE_LBA * 512, KSEEK_SET) < 0) {

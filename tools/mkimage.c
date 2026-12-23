@@ -1,4 +1,4 @@
-/* mkimage: build a bootable Pebble disk image (SlabFS v2).
+/* mkimage: build a bootable Pebble disk image (SlabFS v3).
  *   mkimage out.img stage1.bin stage2.bin kernel.bin rootdir                    */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -8,7 +8,7 @@
 #include <sys/stat.h>
 #include "../include/pebble/slab.h"
 
-struct item { char path[SLAB_PATH_MAX]; int dir; unsigned char *data; uint32_t size; };
+struct item { char path[SLAB_PATH_MAX]; int type; uint32_t mode; uint64_t mtime, ctime; unsigned char *data; uint32_t size; };
 static struct item *items; static int nitems, cap;
 
 static void die(const char *m, const char *a){ fprintf(stderr, "mkimage: %s %s\n", m, a ? a : ""); exit(1); }
@@ -19,12 +19,12 @@ static unsigned char *slurp(const char *p, uint32_t *n){
     if (fread(b, 1, sz, f) != (size_t)sz) die("read failed", p);
     fclose(f); *n = (uint32_t)sz; return b;
 }
-static void add(const char *path, int dir, unsigned char *data, uint32_t size){
-    if (strlen(path) >= SLAB_PATH_MAX) die("path too long (max 39 chars):", path);
+static void add(const char *path, int type, uint32_t mode, uint64_t mtime, uint64_t ctime, unsigned char *data, uint32_t size){
+    if (strlen(path) >= SLAB_PATH_MAX) die("path too long:", path);
     for (int i = 0; i < nitems; i++) if (!strcmp(items[i].path, path)) return;
     if (nitems == cap) { cap = cap ? cap * 2 : 64; items = realloc(items, cap * sizeof *items); }
     struct item *it = &items[nitems++]; memset(it, 0, sizeof *it);
-    strcpy(it->path, path); it->dir = dir; it->data = data; it->size = size;
+    strcpy(it->path, path); it->type = type; it->mode = mode; it->mtime = mtime; it->ctime = ctime; it->data = data; it->size = size;
 }
 static void walk(const char *fs, const char *rel){
     DIR *d = opendir(fs); if (!d) die("cannot read dir", fs);
@@ -34,8 +34,8 @@ static void walk(const char *fs, const char *rel){
         char f[1024], r[1024];
         snprintf(f, sizeof f, "%s/%s", fs, e->d_name); snprintf(r, sizeof r, "%s/%s", rel, e->d_name);
         struct stat st; if (stat(f, &st)) continue;
-        if (S_ISDIR(st.st_mode)) { add(r, 1, 0, 0); walk(f, r); }
-        else if (S_ISREG(st.st_mode)) { uint32_t n; unsigned char *b = slurp(f, &n); add(r, 0, b, n); }
+        if (S_ISDIR(st.st_mode)) { add(r, SLAB_T_DIR, st.st_mode & 07777, (uint64_t)st.st_mtime, (uint64_t)st.st_ctime, 0, 0); walk(f, r); }
+        else if (S_ISREG(st.st_mode)) { uint32_t n; unsigned char *b = slurp(f, &n); add(r, SLAB_T_FILE, st.st_mode & 07777, (uint64_t)st.st_mtime, (uint64_t)st.st_ctime, b, n); }
     }
     closedir(d);
 }
@@ -51,7 +51,7 @@ int main(int argc, char **argv){
     uint32_t ksec = (nk + 511) / 512;
     if (ksec > SLAB_KERNEL_MAX) die("kernel too large (max 448 KiB)", 0);
 
-    walk(argv[5], ""); add("/tmp", 1, 0, 0); add("/proc", 1, 0, 0); add("/mnt", 1, 0, 0);   /* mount points */
+    walk(argv[5], ""); add("/tmp", SLAB_T_DIR, 0777, 0, 0, 0, 0); add("/proc", SLAB_T_DIR, 0555, 0, 0, 0, 0); add("/mnt", SLAB_T_DIR, 0755, 0, 0, 0, 0);   /* mount points */
     qsort(items, nitems, sizeof *items, cmp);
 
     uint32_t slots = 512; while (slots < (uint32_t)nitems * 2) slots <<= 1;
@@ -60,9 +60,10 @@ int main(int argc, char **argv){
     struct slab_ent *tab = calloc(slots, sizeof *tab);
     for (int i = 0; i < nitems; i++) {                           /* dense table: slot i = item i */
         struct item *it = &items[i]; struct slab_ent *e = &tab[i];
-        e->hash = slab_hash(it->path); e->used = 1; e->type = it->dir ? SLAB_T_DIR : SLAB_T_FILE;
+        e->hash = slab_hash(it->path); e->used = 1; e->type = (uint8_t)it->type;
         e->plen = (uint16_t)strlen(it->path); strcpy(e->path, it->path);
-        if (!it->dir) {
+        e->ino = (uint32_t)(i + 2); e->mode = it->mode; e->mtime = it->mtime; e->ctime = it->ctime;
+        if (it->type != SLAB_T_DIR) {
             e->size = it->size; e->sectors = align_up((it->size + 511) / 512, 8);
             if (e->sectors) { e->lba = lba; lba += e->sectors; }
         }
@@ -73,13 +74,13 @@ int main(int argc, char **argv){
     unsigned char *img = calloc(total, 512);
     memcpy(img, s1, 512); memcpy(img + 512, s2, n2);
     struct slab_super sb; memset(&sb, 0, sizeof sb);
-    sb.magic = SLAB_MAGIC; sb.version = 2; sb.kernel_lba = SLAB_KERNEL_LBA; sb.kernel_sectors = ksec;
+    sb.magic = SLAB_MAGIC; sb.version = SLAB_VERSION; sb.next_ino = (uint32_t)nitems + 2; sb.kernel_lba = SLAB_KERNEL_LBA; sb.kernel_sectors = ksec;
     sb.table_lba = SLAB_TABLE_LBA; sb.table_slots = slots; sb.data_lba = data_lba; sb.total_sectors = total;
     memcpy(sb.label, "PEBBLE", 6);
     memcpy(img + SLAB_SB_LBA * 512, &sb, sizeof sb);
     memcpy(img + SLAB_KERNEL_LBA * 512, kn, nk);
     memcpy(img + SLAB_TABLE_LBA * 512, tab, (size_t)slots * SLAB_ENT_SIZE);
-    for (int i = 0; i < nitems; i++) if (!items[i].dir && tab[i].sectors) memcpy(img + (size_t)tab[i].lba * 512, items[i].data, items[i].size);
+    for (int i = 0; i < nitems; i++) if (items[i].type != SLAB_T_DIR && tab[i].sectors) memcpy(img + (size_t)tab[i].lba * 512, items[i].data, items[i].size);
     FILE *o = fopen(argv[1], "wb"); if (!o) die("cannot write", argv[1]);
     fwrite(img, 512, total, o); fclose(o);
     printf("mkimage: %s  %u MiB | kernel %u sect | %d entries / %u slots | data@%u | %u KiB free\n",

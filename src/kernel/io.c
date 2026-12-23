@@ -47,7 +47,7 @@ void fo_put(struct fobj *f) {
         kfree(f->buf);
         break;
     case F_FILE: /* last close of a writer: let the filesystem trim and persist metadata */
-        if ((f->flags & O_WRONLY) && f->vn.mnt && f->vn.mnt->ops->close) f->vn.mnt->ops->close(&f->vn);
+        if ((f->flags & (O_WRONLY | O_RDWR)) && f->vn.mnt && f->vn.mnt->ops->close) f->vn.mnt->ops->close(&f->vn);
         break;
     }
     f->ref = 0;
@@ -95,6 +95,7 @@ long fo_write(struct fobj *f, const void *buf, usize n) {
     case F_TTY: term_write(f->term, buf, n); return (long)n;
     case F_FILE: {
         if (!f->vn.mnt->ops->write) return E_ROFS;
+        if (f->flags & O_APPEND) f->pos = f->vn.size;
         long r = f->vn.mnt->ops->write(&f->vn, f->pos, buf, n);
         if (r > 0) f->pos += (u64)r;
         return r;
@@ -234,6 +235,46 @@ long io_seek(int fd, long off, int whence) {
 }
 void io_init(void) {
     for (int i = 0; i < 3; i++) procs[0]->fd[i] = fo_new(F_TTY);
+}
+int io_fstat(int fd, struct kstat *st) {
+    struct fobj *f = fdget(fd);
+    if (!f || !st) return f ? E_INVAL : E_BADF;
+    memset(st, 0, sizeof *st);
+    if (f->type == F_FILE) {
+        st->size = f->vn.size;
+        st->mtime = f->vn.mtime;
+        st->ctime = f->vn.ctime;
+        st->ino = f->vn.ino;
+        st->mode = f->vn.mode;
+        st->type = f->vn.type;
+        return 0;
+    }
+    if (f->type == F_MEM) {
+        st->size = f->size;
+        st->mode = 0644;
+        st->type = KT_FILE;
+        return 0;
+    }
+    st->mode = 0666;
+    st->type = KT_FILE;
+    return 0;
+}
+int io_ftruncate(int fd, u64 size) {
+    struct fobj *f = fdget(fd);
+    if (!f) return E_BADF;
+    if (f->type != F_FILE || !f->vn.mnt || !f->vn.mnt->ops->truncate) return E_INVAL;
+    if (f->vn.mnt->flags & MNT_RDONLY) return E_ROFS;
+    if (!(f->flags & (O_WRONLY | O_RDWR))) return E_BADF;
+    int r = f->vn.mnt->ops->truncate(&f->vn, size);
+    if (!r) f->vn.size = size;
+    return r;
+}
+int io_fsync(int fd) {
+    struct fobj *f = fdget(fd);
+    if (!f) return E_BADF;
+    if (f->type == F_FILE && f->vn.mnt && f->vn.mnt->ops->sync) return f->vn.mnt->ops->sync(&f->vn);
+    if (f->type == F_MEM && f->commit) return fo_commit(f);
+    return 0;
 }
 void kputs(const char *s) {
     io_write(1, s, strlen(s));

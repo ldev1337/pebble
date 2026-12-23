@@ -4,6 +4,10 @@
 extern const struct kapi *k;
 struct vnode {
     u64 size;
+    u64 mtime;
+    u64 ctime;
+    u32 ino;
+    u32 mode;
     u8 type;
 };
 struct fobj { int fd, refs, own; };
@@ -122,6 +126,15 @@ static inline long write(int fd, const void *b, usize n) { return k->write(fd, b
 static inline int pipe(int fds[2]) { return k->pipe(fds); }
 static inline int readdir(const char *p, int i, struct kdirent *d) { return k->readdir(p, i, d); }
 static inline int stat(const char *p, struct kstat *st) { return k->stat(p, st); }
+static inline int fstat(int fd, struct kstat *st) { return k->fstat(fd, st); }
+static inline int lstat(const char *p, struct kstat *st) { return k->lstat(p, st); }
+static inline int rename(const char *o, const char *n) { return k->rename(o, n); }
+static inline int chmod(const char *p, u32 mode) { return k->chmod(p, mode); }
+static inline int symlink(const char *target, const char *linkpath) { return k->symlink(target, linkpath); }
+static inline long readlink(const char *p, char *buf, usize n) { return k->readlink(p, buf, n); }
+static inline int ftruncate(int fd, u64 size) { return k->ftruncate(fd, size); }
+static inline int fsync(int fd) { return k->fsync(fd); }
+static inline u64 time_sec(void) { return k->time(); }
 static inline int abspath(const char *p, char *out, usize n) { return k->abspath(p, out, n); }
 static inline int getkey(void) { return k->getkey(); }
 static inline int pollkey(void) { return k->pollkey(); }

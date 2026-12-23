@@ -13,12 +13,12 @@ static const char *const names[] = {"version", "uptime", "cpu", "mem", "tasks", 
 
 static int p_lookup(struct mount *m, const char *rel, struct vnode *o) {
     if (rel[0] == '/' && !rel[1]) {
-        *o = (struct vnode){m, 0, 0, -1, KT_DIR};
+        *o = (struct vnode){m, 0, 0, 0, 0, 1, 0555, -1, KT_DIR};
         return 0;
     }
     for (int i = 0; i < NNAME; i++)
         if (!strcmp(rel + 1, names[i])) {
-            *o = (struct vnode){m, 0, 0, i, KT_FILE};
+            *o = (struct vnode){m, 0, 0, 0, 0, (u32)(i + 2), 0444, i, KT_FILE};
             return 0;
         }
     return E_NOENT;

@@ -68,7 +68,7 @@ int main(int argc, char **argv) {
     }
     memcpy(&sb, sec, sizeof sb);
     u64 bytes = (u64)sb.table_slots * SLAB_ENT_SIZE, sectors = bytes / 512;
-    if (sb.magic != SLAB_MAGIC || sb.version != 2 || !sb.total_sectors || sb.total_sectors > st.size / 512 || sb.table_slots < 64 || sb.table_slots > (1u << 26) || (sb.table_slots & (sb.table_slots - 1)) || sb.table_lba < SLAB_TABLE_LBA ||
+    if (sb.magic != SLAB_MAGIC || sb.version != SLAB_VERSION || !sb.total_sectors || sb.total_sectors > st.size / 512 || sb.table_slots < 64 || sb.table_slots > (1u << 24) || (sb.table_slots & (sb.table_slots - 1)) || sb.table_lba < SLAB_TABLE_LBA ||
         (sb.table_lba & 7) || (u64)sb.table_lba + sectors > sb.total_sectors) {
         close(fd);
         return die(1, "fsck.slabfs: invalid superblock or geometry\n");
@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
         if (e->type == SLAB_T_DIR) {
             if (e->size || e->lba || e->sectors) ok = 0;
             dirs++;
-        } else if (e->type == SLAB_T_FILE) {
+        } else if (e->type == SLAB_T_FILE || e->type == SLAB_T_LINK) {
             if ((e->sectors & 7) || (e->lba & 7) || e->size > (u64)e->sectors * 512) ok = 0;
             if (e->sectors && (e->lba < SLAB_TABLE_LBA || (u64)e->lba + e->sectors > sb.total_sectors)) ok = 0;
             if (ok && e->sectors) ext[ne++] = (struct extent){e->lba, e->sectors};

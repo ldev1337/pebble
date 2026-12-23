@@ -4,9 +4,25 @@ const char *kstrerror(int e) {
     static const struct {
         int e;
         const char *s;
-    } t[] = {{E_NOENT, "no such file or directory"}, {E_IO, "I/O error"},         {E_NOEXEC, "exec format error"}, {E_BADF, "bad file descriptor"},  {E_NOMEM, "out of memory"}, {E_BUSY, "device or resource busy"}, {E_EXIST, "file exists"},
-             {E_NOTDIR, "not a directory"},          {E_ISDIR, "is a directory"}, {E_INVAL, "invalid argument"},   {E_NFILE, "too many open files"}, {E_NOSPC, "no space left"}, {E_ROFS, "read-only file system"},   {E_PIPE, "broken pipe"},
-             {E_NOTEMPTY, "directory not empty"},    {E_SRCH, "no such process"}};
+    } t[] = {{E_NOENT, "no such file or directory"},
+             {E_IO, "I/O error"},
+             {E_NOEXEC, "exec format error"},
+             {E_BADF, "bad file descriptor"},
+             {E_NOMEM, "out of memory"},
+             {E_BUSY, "device or resource busy"},
+             {E_EXIST, "file exists"},
+             {E_NOTDIR, "not a directory"},
+             {E_ISDIR, "is a directory"},
+             {E_INVAL, "invalid argument"},
+             {E_NFILE, "too many open files"},
+             {E_NOSPC, "no space left"},
+             {E_ROFS, "read-only file system"},
+             {E_PIPE, "broken pipe"},
+             {E_NOTEMPTY, "directory not empty"},
+             {E_SRCH, "no such process"},
+             {E_EXDEV, "cross-device link"},
+             {E_NAMETOOLONG, "file name too long"},
+             {E_LOOP, "too many levels of symbolic links"}};
     for (unsigned i = 0; i < sizeof t / sizeof *t; i++)
         if (t[i].e == e) return t[i].s;
     return "error";

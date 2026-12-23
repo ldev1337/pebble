@@ -20,3 +20,4 @@ BinPackLongBracedList: true
 SortIncludes: false
 SpaceAfterCStyleCast: false
 MaxEmptyLinesToKeep: 1
+ReflowComments: false

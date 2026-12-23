@@ -6,7 +6,7 @@
     sys_calls++
 #define LEAVE interrupts_enable()
 
-static int abs_(const char *p, char *out) { return vfs_abspath(cur->proc->cwd, p, out, 128); }
+static int abs_(const char *p, char *out) { return vfs_abspath(cur->proc->cwd, p, out, KPATH_MAX); }
 #define SYS(T, n, args, ...)                                                                                                                                                                                                                                  \
     static T n args {                                                                                                                                                                                                                                         \
         ENTER;                                                                                                                                                                                                                                                \
@@ -23,7 +23,7 @@ static int abs_(const char *p, char *out) { return vfs_abspath(cur->proc->cwd, p
 /* resolve p against the cwd, then call f on the absolute path */
 static int on_path(const char *p, int (*f)(const char *)) {
     ENTER;
-    char a[128];
+    char a[KPATH_MAX];
     int r = abs_(p, a);
     if (!r) r = f(a);
     LEAVE;
@@ -50,7 +50,7 @@ SYS(int, w_dup2, (int o, int n), io_dup2(o, n))
 SYS(int, w_pipe, (int fds[2]), io_pipe(fds))
 static int w_open(const char *p, int fl) {
     ENTER;
-    char a[128];
+    char a[KPATH_MAX];
     int r = abs_(p, a);
     if (!r) r = io_open(a, fl);
     LEAVE;
@@ -58,25 +58,77 @@ static int w_open(const char *p, int fl) {
 }
 static int w_readdir(const char *p, int i, struct kdirent *d) {
     ENTER;
-    char a[128];
+    char a[KPATH_MAX];
     int r = abs_(p, a);
     if (!r) r = vfs_readdir(a, i, d);
     LEAVE;
     return r;
 }
+static void fill_st(const struct vnode *vn, struct kstat *st) {
+    st->size = vn->size;
+    st->mtime = vn->mtime;
+    st->ctime = vn->ctime;
+    st->ino = vn->ino;
+    st->mode = vn->mode;
+    st->type = vn->type;
+}
 static int w_stat(const char *p, struct kstat *st) {
     ENTER;
-    char a[128];
+    char a[KPATH_MAX];
     struct vnode vn;
     int r = abs_(p, a);
     if (!r) r = vfs_stat(a, &vn);
-    if (!r) {
-        st->size = vn.size;
-        st->type = vn.type;
-    }
+    if (!r) fill_st(&vn, st);
     LEAVE;
     return r;
 }
+static int w_lstat(const char *p, struct kstat *st) {
+    ENTER;
+    char a[KPATH_MAX];
+    struct vnode vn;
+    int r = abs_(p, a);
+    if (!r) r = vfs_lstat(a, &vn);
+    if (!r) fill_st(&vn, st);
+    LEAVE;
+    return r;
+}
+static int w_rename(const char *o, const char *n) {
+    ENTER;
+    char oa[KPATH_MAX], na[KPATH_MAX];
+    int r = abs_(o, oa);
+    if (!r) r = abs_(n, na);
+    if (!r) r = vfs_rename(oa, na);
+    LEAVE;
+    return r;
+}
+static int w_chmod(const char *p, u32 mode) {
+    ENTER;
+    char a[KPATH_MAX];
+    int r = abs_(p, a);
+    if (!r) r = vfs_chmod(a, mode);
+    LEAVE;
+    return r;
+}
+static int w_symlink(const char *target, const char *linkpath) {
+    ENTER;
+    char a[KPATH_MAX];
+    int r = abs_(linkpath, a);
+    if (!r) r = vfs_symlink(target, a);
+    LEAVE;
+    return r;
+}
+static long w_readlink(const char *p, char *buf, usize n) {
+    ENTER;
+    char a[KPATH_MAX];
+    long r = abs_(p, a);
+    if (!r) r = vfs_readlink(a, buf, n);
+    LEAVE;
+    return r;
+}
+SYS(int, w_fstat, (int fd, struct kstat *st), io_fstat(fd, st))
+SYS(int, w_ftruncate, (int fd, u64 size), io_ftruncate(fd, size))
+SYS(int, w_fsync, (int fd), io_fsync(fd))
+static u64 w_time(void) { return unix_time(); }
 static int w_mkdir(const char *p) { return on_path(p, vfs_mkdir); }
 static int w_unlink(const char *p) { return on_path(p, vfs_unlink); }
 SYS(int, w_abspath, (const char *p, char *o, usize n), vfs_abspath(cur->proc->cwd, p, o, n))
@@ -101,7 +153,7 @@ static int w_getpid(void) { return cur->proc->pid; }
 static int w_gettid(void) { return cur->tid; }
 static int w_spawn(const char *path, char **argv, int f0, int f1, int f2) {
     ENTER;
-    char a[128];
+    char a[KPATH_MAX];
     int r = abs_(path, a);
     if (!r) {
         int argc = 0;
@@ -138,7 +190,7 @@ VSYS(w_semw, (volatile int *s), sem_wait(s))
 VSYS(w_semp, (volatile int *s), sem_post(s))
 static int w_chdir(const char *p) {
     ENTER;
-    char a[128];
+    char a[KPATH_MAX];
     struct vnode vn;
     int r = abs_(p, a);
     if (!r) r = vfs_stat(a, &vn);
@@ -166,7 +218,7 @@ static long w_seek(int fd, long off, int whence) {
 }
 static int w_mount(const char *src, const char *target, const char *type, int flags) {
     ENTER;
-    char s[128], t[128];
+    char s[KPATH_MAX], t[KPATH_MAX];
     int r = abs_(src, s);
     if (!r) r = abs_(target, t);
     if (!r) r = vfs_mount(s, t, type, flags);
@@ -175,16 +227,16 @@ static int w_mount(const char *src, const char *target, const char *type, int fl
 }
 static int w_umount(const char *target) {
     ENTER;
-    char t[128];
+    char t[KPATH_MAX];
     int r = abs_(target, t);
     if (!r) r = vfs_umount(t);
     LEAVE;
     return r;
 }
 
-const struct kapi kapi_table = {KAPI_VERSION, w_putc,    w_puts, w_printf,  w_read,    w_write,   w_open,     w_close, w_dup2,        w_pipe,      w_readdir, w_stat,           w_mkdir,  w_unlink, w_abspath,
-                                w_getenv,     w_malloc,  w_free, w_realloc, w_getkey,  w_pollkey, w_tty_size, w_ms,    w_clock_ticks, w_clock_khz, w_sleep,   w_yield,          w_getpid, w_gettid, w_spawn,
-                                w_wait,       w_waitpid, w_kill, w_exit,    w_tcreate, w_tjoin,   w_texit,    w_semw,  w_semp,        kstrerror,   w_chdir,   w_set_foreground, w_seek,   w_mount,  w_umount};
+const struct kapi kapi_table = {KAPI_VERSION, w_putc,   w_puts,    w_printf,   w_read,  w_write,          w_open,      w_close, w_dup2,   w_pipe,   w_readdir, w_stat,   w_mkdir, w_unlink,  w_abspath,  w_getenv,    w_malloc,  w_free,
+                                w_realloc,    w_getkey, w_pollkey, w_tty_size, w_ms,    w_clock_ticks,    w_clock_khz, w_sleep, w_yield,  w_getpid, w_gettid,  w_spawn,  w_wait,  w_waitpid, w_kill,     w_exit,      w_tcreate, w_tjoin,
+                                w_texit,      w_semw,   w_semp,    kstrerror,  w_chdir, w_set_foreground, w_seek,      w_mount, w_umount, w_fstat,  w_lstat,   w_rename, w_chmod, w_symlink, w_readlink, w_ftruncate, w_fsync,   w_time};
 
 /* first thing a program's main thread runs (user=1 => IF=1) */
 void api_proc_main(void *arg) {

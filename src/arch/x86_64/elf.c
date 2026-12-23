@@ -25,7 +25,7 @@ typedef struct {
 #define PT_LOAD 1
 #define PT_DYNAMIC 2
 #define PT_GNU_STACK 0x6474e551
-#define IMG_MAX (4u << 20)
+#define IMG_MAX (16u << 20)
 
 int arch_elf_load(const char *abs, u8 **image, usize *stack, u64 *entry) {
     struct vnode vn;

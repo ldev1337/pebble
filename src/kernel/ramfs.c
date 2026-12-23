@@ -17,12 +17,12 @@ static int rfind(const char *rel) {
 }
 static int r_lookup(struct mount *m, const char *rel, struct vnode *o) {
     if (rel[0] == '/' && !rel[1]) {
-        *o = (struct vnode){m, 0, 0, -1, KT_DIR};
+        *o = (struct vnode){m, 0, 0, 0, 0, 1, 0777, -1, KT_DIR};
         return 0;
     }
     int i = rfind(rel);
     if (i < 0) return E_NOENT;
-    *o = (struct vnode){m, rf[i].size, 0, i, KT_FILE};
+    *o = (struct vnode){m, rf[i].size, 0, 0, 0, (u32)(i + 2), 0644, i, KT_FILE};
     return 0;
 }
 static int r_create(struct mount *m, const char *rel, struct vnode *o) {
@@ -31,7 +31,7 @@ static int r_create(struct mount *m, const char *rel, struct vnode *o) {
         if (!rf[i].used) {
             rf[i] = (struct rf){1, {0}, 0, 0, 0};
             strlcpy(rf[i].name, rel + 1, 32);
-            *o = (struct vnode){m, 0, 0, i, KT_FILE};
+            *o = (struct vnode){m, 0, 0, 0, 0, (u32)(i + 2), 0644, i, KT_FILE};
             return 0;
         }
     return E_NOSPC;
@@ -61,8 +61,23 @@ static long r_write(struct vnode *v, u64 off, const void *buf, usize n) {
     v->size = f->size;
     return (long)n;
 }
-static int r_trunc(struct vnode *v) {
-    rf[v->idx].size = 0;
+static int r_trunc(struct vnode *v, u64 size) {
+    struct rf *f = &rf[v->idx];
+    if (size > MAXF) return E_NOSPC;
+    if (size > f->size) {
+        u32 need = (u32)size;
+        if (need > f->cap) {
+            u32 nc = f->cap ? f->cap : 64;
+            while (nc < need) nc *= 2;
+            u8 *nb = krealloc(f->buf, nc);
+            if (!nb) return E_NOMEM;
+            f->buf = nb;
+            f->cap = nc;
+        }
+        memset(f->buf + f->size, 0, need - f->size);
+    }
+    f->size = (u32)size;
+    v->size = f->size;
     return 0;
 }
 static int r_readdir(struct mount *m, const char *rel, int idx, struct kdirent *d) {
@@ -86,4 +101,18 @@ static int r_unlink(struct mount *m, const char *rel) {
     rf[i].used = 0;
     return 0;
 }
-const struct fsops ram_ops = {.lookup = r_lookup, .read = r_read, .write = r_write, .readdir = r_readdir, .create = r_create, .truncate = r_trunc, .unlink = r_unlink};
+static int r_rename(struct mount *m, const char *oldrel, const char *newrel) {
+    (void)m;
+    if (newrel[0] != '/' || !newrel[1] || strchr(newrel + 1, '/') || strlen(newrel + 1) >= 32) return E_INVAL;
+    int oi = rfind(oldrel);
+    if (oi < 0) return E_NOENT;
+    if (!strcmp(oldrel, newrel)) return 0;
+    int ni = rfind(newrel);
+    if (ni >= 0) {
+        kfree(rf[ni].buf);
+        rf[ni].used = 0;
+    }
+    strlcpy(rf[oi].name, newrel + 1, 32);
+    return 0;
+}
+const struct fsops ram_ops = {.lookup = r_lookup, .read = r_read, .write = r_write, .readdir = r_readdir, .create = r_create, .truncate = r_trunc, .unlink = r_unlink, .rename = r_rename};

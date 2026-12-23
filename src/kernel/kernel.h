@@ -8,9 +8,7 @@
 /* heap capacity for stacks, process images, and buffers */
 #define HEAP_SIZE (X86_HEAP_END - X86_HEAP_BASE)
 #define NFD 16
-#define STACK_MIN                                                                                                                                                                                                                                             \
-    (4 * 1024) /* floor for user stacks; programs may ask for more via PT_GNU_STACK                                                                                                                                                                           \
-                */
+#define STACK_MIN (4 * 1024)
 #define STACK_KERN (32 * 1024)
 #define NT 7 /* How many terminal (TTY) */
 
@@ -67,6 +65,7 @@ void console_cell(int index, u16 value);
 void console_cursor(int position);
 void console_write(const char *b, usize n);
 void panic(const char *msg);
+u64 unix_time(void);
 extern u64 irq_count, tick_count;
 
 /* term.c: 3 virtual terminals, ANSI subset, horizontal split (1..3 panes) */
@@ -110,33 +109,43 @@ struct fsops {
     long (*write)(struct vnode *, u64 off, const void *buf, usize n);
     int (*readdir)(struct mount *, const char *rel, int idx, struct kdirent *d);
     int (*create)(struct mount *, const char *rel, struct vnode *out);
-    int (*truncate)(struct vnode *);
+    int (*truncate)(struct vnode *, u64 size);
     int (*unlink)(struct mount *, const char *rel);
     int (*mkdir)(struct mount *, const char *rel);
+    int (*rename)(struct mount *, const char *oldrel, const char *newrel);
+    int (*chmod)(struct mount *, const char *rel, u32 mode);
+    int (*symlink)(struct mount *, const char *target, const char *rel);
+    long (*readlink)(struct mount *, const char *rel, char *buf, usize n);
+    int (*sync)(struct vnode *);
     int (*commit)(struct mount *, const char *rel, const void *buf, u32 n); /* write-back on close */
     void (*close)(struct vnode *);                                          /* last close of a writer */
     char *(*snapshot)(const char *rel, usize *n);                           /* generated files */
 };
 struct mount {
-    char path[128], source[48];
+    char path[KPATH_MAX], source[48];
     const struct fsops *ops;
     void *data;
     int dev, flags, builtin, active;
 };
 struct vnode {
     struct mount *mnt;
-    u64 size;
-    u32 lba;
+    u64 size, mtime, ctime;
+    u32 lba, ino, mode;
     int idx;
     u8 type;
 };
 int vfs_init(void);
 int vfs_abspath(const char *cwd, const char *p, char *out, usize n);
 int vfs_stat(const char *abs, struct vnode *vn);
+int vfs_lstat(const char *abs, struct vnode *vn);
 int vfs_open(const char *abs, int flags, struct fobj **out);
 int vfs_readdir(const char *abs, int idx, struct kdirent *d);
 int vfs_mkdir(const char *abs);
 int vfs_unlink(const char *abs);
+int vfs_rename(const char *oldabs, const char *newabs);
+int vfs_chmod(const char *abs, u32 mode);
+int vfs_symlink(const char *target, const char *linkabs);
+long vfs_readlink(const char *abs, char *buf, usize n);
 int vfs_commit(struct mount *m, const char *rel, const void *buf, u32 n);
 int vfs_mount(const char *source, const char *target, const char *type, int flags);
 int vfs_umount(const char *target);
@@ -179,6 +188,9 @@ int io_open(const char *abs, int flags);
 int io_close(int fd);
 int io_dup2(int o, int n);
 int io_pipe(int fds[2]);
+int io_fstat(int fd, struct kstat *st);
+int io_ftruncate(int fd, u64 size);
+int io_fsync(int fd);
 int fd_install(struct proc *p, struct fobj *f);
 void kputs(const char *s);
 
@@ -208,7 +220,7 @@ struct task {
 };
 struct proc {
     int pid, ppid, pgid, spawn_pgid, state, status, term, nthreads, argc;
-    char name[24], cwd[128];
+    char name[24], cwd[KPATH_MAX];
     u8 *image;
     u64 entry;
     usize stack;
