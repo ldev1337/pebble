@@ -191,6 +191,8 @@ int io_pipe(int fds[2]);
 int io_fstat(int fd, struct kstat *st);
 int io_ftruncate(int fd, u64 size);
 int io_fsync(int fd);
+int io_isatty(int fd);
+int dev_isatty(const struct vnode *v);
 int fd_install(struct proc *p, struct fobj *f);
 void kputs(const char *s);
 

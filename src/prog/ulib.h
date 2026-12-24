@@ -125,6 +125,7 @@ static inline long read(int fd, void *b, usize n) { return k->read(fd, b, n); }
 static inline long write(int fd, const void *b, usize n) { return k->write(fd, b, n); }
 static inline int pipe(int fds[2]) { return k->pipe(fds); }
 static inline int readdir(const char *p, int i, struct kdirent *d) { return k->readdir(p, i, d); }
+static inline int isatty(int fd) { return k->isatty(fd); }
 static inline int stat(const char *p, struct kstat *st) { return k->stat(p, st); }
 static inline int fstat(int fd, struct kstat *st) { return k->fstat(fd, st); }
 static inline int lstat(const char *p, struct kstat *st) { return k->lstat(p, st); }

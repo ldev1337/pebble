@@ -121,3 +121,8 @@ static long d_write(struct vnode *v, u64 off, const void *b, usize n) {
     return (long)n;
 }
 const struct fsops dev_ops = {.lookup = d_lookup, .read = d_read, .write = d_write, .readdir = d_readdir, .truncate = d_truncate};
+int dev_isatty(const struct vnode *v) {
+    if (!v || !v->mnt || v->mnt->ops != &dev_ops) return 0;
+    int d = v->idx;
+    return d == D_CON || d == D_TTY || d == D_COM1 || (d >= D_TTY0 && d < D_DISK0);
+}

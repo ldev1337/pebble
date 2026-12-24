@@ -6,7 +6,7 @@
 #include "../types.h"
 #include <stddef.h>
 
-#define KAPI_VERSION 8
+#define KAPI_VERSION 9
 #define KPATH_MAX 256
 
 enum {
@@ -104,6 +104,7 @@ struct kapi {
     long (*readlink)(const char *path, char *buf, usize n);
     int (*ftruncate)(int fd, u64 size);
     int (*fsync)(int fd);
-    u64 (*time)(void); /* Unix epoch seconds */
+    u64 (*time)(void);     /* Unix epoch seconds */
+    int (*isatty)(int fd); /* 1 = terminal, 0 = otherwise */
 };
 #endif

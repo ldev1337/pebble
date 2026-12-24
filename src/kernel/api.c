@@ -48,6 +48,7 @@ SYS(long, w_write, (int fd, const void *b, usize n), io_write(fd, b, n))
 SYS(int, w_close, (int fd), io_close(fd))
 SYS(int, w_dup2, (int o, int n), io_dup2(o, n))
 SYS(int, w_pipe, (int fds[2]), io_pipe(fds))
+SYS(int, w_isatty, (int fd), io_isatty(fd))
 static int w_open(const char *p, int fl) {
     ENTER;
     char a[KPATH_MAX];
@@ -234,9 +235,9 @@ static int w_umount(const char *target) {
     return r;
 }
 
-const struct kapi kapi_table = {KAPI_VERSION, w_putc,   w_puts,    w_printf,   w_read,  w_write,          w_open,      w_close, w_dup2,   w_pipe,   w_readdir, w_stat,   w_mkdir, w_unlink,  w_abspath,  w_getenv,    w_malloc,  w_free,
-                                w_realloc,    w_getkey, w_pollkey, w_tty_size, w_ms,    w_clock_ticks,    w_clock_khz, w_sleep, w_yield,  w_getpid, w_gettid,  w_spawn,  w_wait,  w_waitpid, w_kill,     w_exit,      w_tcreate, w_tjoin,
-                                w_texit,      w_semw,   w_semp,    kstrerror,  w_chdir, w_set_foreground, w_seek,      w_mount, w_umount, w_fstat,  w_lstat,   w_rename, w_chmod, w_symlink, w_readlink, w_ftruncate, w_fsync,   w_time};
+const struct kapi kapi_table = {KAPI_VERSION, w_putc,           w_puts, w_printf,      w_read,      w_write, w_open,  w_close,  w_dup2,   w_pipe,    w_readdir,  w_stat,      w_mkdir, w_unlink, w_abspath, w_getenv, w_malloc, w_free, w_realloc, w_getkey,
+                                w_pollkey,    w_tty_size,       w_ms,   w_clock_ticks, w_clock_khz, w_sleep, w_yield, w_getpid, w_gettid, w_spawn,   w_wait,     w_waitpid,   w_kill,  w_exit,   w_tcreate, w_tjoin,  w_texit,  w_semw, w_semp,    kstrerror,
+                                w_chdir,      w_set_foreground, w_seek, w_mount,       w_umount,    w_fstat, w_lstat, w_rename, w_chmod,  w_symlink, w_readlink, w_ftruncate, w_fsync, w_time,   w_isatty};
 
 /* first thing a program's main thread runs (user=1 => IF=1) */
 void api_proc_main(void *arg) {

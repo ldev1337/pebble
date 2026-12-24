@@ -163,6 +163,10 @@ int fd_install(struct proc *p, struct fobj *f) {
     return E_NFILE;
 }
 static struct fobj *fdget(int fd) { return (fd < 0 || fd >= NFD) ? 0 : cur->proc->fd[fd]; }
+int io_isatty(int fd) {
+    struct fobj *f = fdget(fd);
+    return f && (f->type == F_TTY || (f->type == F_FILE && dev_isatty(&f->vn)));
+}
 long io_read(int fd, void *buf, usize n) {
     struct fobj *f = fdget(fd);
     return f ? fo_read(f, buf, n) : E_BADF;
