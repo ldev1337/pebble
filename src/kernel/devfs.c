@@ -2,11 +2,11 @@
 /* /dev: flat device table, vnode.idx = table index. Reads/writes go through the normal F_FILE path.
  * diskN exposes raw block devices (r/w); ttyS0 is TX-only (COM1 RX feeds input_key()). */
 enum {
-    D_NULL,  D_ZERO,  D_FULL,  D_CON,  D_TTY,  D_COM1,  D_KMSG,  D_TTY0
+    D_NULL,  D_ZERO,  D_FULL,  D_CON,  D_TTY,  D_COM1,  D_KMSG,  D_RANDOM,  D_URANDOM,  D_TTY0
 };
 #define D_DISK0 (D_TTY0 + NT)
 #define ND (D_DISK0 + block_ndevs)
-static const char *const dnames[D_TTY0] = {"null", "zero", "full", "console", "tty", "ttyS0", "kmsg"};
+static const char *const dnames[D_TTY0] = {"null", "zero", "full", "console", "tty", "ttyS0", "kmsg", "random", "urandom"};
 static void dname(int idx, char *out, usize n) {
     if (idx < D_TTY0) strlcpy(out, dnames[idx], n);
     else if (idx < D_DISK0) ksnprintf(out, n, "tty%d", idx - D_TTY0 + 1);
@@ -91,6 +91,11 @@ static long disk_io(int dev, u64 off, void *b, usize n, int wr) {
 static long d_read(const struct vnode *v, u64 off, void *b, usize n) {
     int d = v->idx;
     if (d == D_NULL) return 0;
+    if (d == D_RANDOM || d == D_URANDOM) { /* NOT cryptographically secure */
+        static u64 x;
+        for (usize i = 0; i < n; i++) x ^= x ? 0 : clock_counter(), x ^= x << 13, x ^= x >> 7, x ^= x << 17, ((u8 *)b)[i] = (u8)x;
+        return (long)n;
+    }
     if (d == D_ZERO || d == D_FULL) {
         memset(b, 0, n);
         return (long)n;
@@ -106,7 +111,7 @@ static long d_read(const struct vnode *v, u64 off, void *b, usize n) {
 }
 static long d_write(struct vnode *v, u64 off, const void *b, usize n) {
     int d = v->idx;
-    if (d == D_NULL || d == D_ZERO) return (long)n;
+    if (d == D_NULL || d == D_ZERO || d == D_RANDOM || d == D_URANDOM) return (long)n;
     if (d == D_FULL) return E_NOSPC;
     if (d == D_COM1) {
         console_write(b, n);

@@ -6,6 +6,7 @@
 #include <string.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include "../include/pebble/slab.h"
 
 struct item { char path[SLAB_PATH_MAX]; int type; uint32_t mode; uint64_t mtime, ctime; unsigned char *data; uint32_t size; };
@@ -33,7 +34,13 @@ static void walk(const char *fs, const char *rel){
         if (e->d_name[0] == '.') continue;                       /* skip dotfiles */
         char f[1024], r[1024];
         snprintf(f, sizeof f, "%s/%s", fs, e->d_name); snprintf(r, sizeof r, "%s/%s", rel, e->d_name);
-        struct stat st; if (stat(f, &st)) continue;
+        struct stat st; if (lstat(f, &st)) continue;
+        if (S_ISLNK(st.st_mode)) {                               /* keep symlinks: toolchains are full of them */
+            char *t = malloc(SLAB_PATH_MAX); ssize_t n = readlink(f, t, SLAB_PATH_MAX);
+            if (n <= 0 || n >= SLAB_PATH_MAX) die("bad symlink", f);
+            add(r, SLAB_T_LINK, 0777, (uint64_t)st.st_mtime, (uint64_t)st.st_ctime, (unsigned char *)t, (uint32_t)n);
+        }
+        else
         if (S_ISDIR(st.st_mode)) { add(r, SLAB_T_DIR, st.st_mode & 07777, (uint64_t)st.st_mtime, (uint64_t)st.st_ctime, 0, 0); walk(f, r); }
         else if (S_ISREG(st.st_mode)) { uint32_t n; unsigned char *b = slurp(f, &n); add(r, SLAB_T_FILE, st.st_mode & 07777, (uint64_t)st.st_mtime, (uint64_t)st.st_ctime, b, n); }
     }

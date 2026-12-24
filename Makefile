@@ -11,6 +11,9 @@ KVM      ?= $(shell [ -w /dev/kvm ] && echo 1 || echo 0)
 KVMFLAGS := $(if $(filter 1,$(KVM)),-enable-kvm -cpu host)
 B       := build
 SHM     := /dev/shm/pebble
+MEM     ?= 1024M
+# LINUX_ROOT: directory of Linux binaries/libraries to overlay on the image (see tools/linux-root.sh)
+LINUX_ROOT ?=
 CFLAGS  := -std=c99 -Os -Wall -Wextra -Wno-missing-field-initializers -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie \
            -fno-stack-protector -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables -freorder-blocks-and-partition\
            -mno-red-zone -mgeneral-regs-only -mcmodel=small -m64 -Iinclude -include include/types.h
@@ -18,8 +21,8 @@ KCFLAGS := $(CFLAGS) -flto=auto -g -Isrc/kernel
 PCFLAGS := $(CFLAGS) -fPIE -fno-plt -fvisibility=hidden -Wno-unused-function
 LDWARN  := $(shell $(LD) --help 2>/dev/null | grep -q no-warn-rwx-segments && echo -Wl,--no-warn-rwx-segments)
 
-KSRC    := $(wildcard src/kernel/*.c src/arch/$(ARCH)/*.c src/arch/$(ARCH)/lib/*.c src/platform/$(PLATFORM)/*.c)
-KASM    := $(wildcard src/arch/$(ARCH)/*.S)
+KSRC    := $(wildcard src/kernel/*.c src/linux/*.c src/arch/$(ARCH)/*.c src/arch/$(ARCH)/lib/*.c src/platform/$(PLATFORM)/*.c)
+KASM    := $(wildcard src/arch/$(ARCH)/*.S src/linux/*.S)
 KOBJ    := $(patsubst src/%.c,$(B)/k/%.o,$(KSRC)) $(patsubst src/%.S,$(B)/k/%.o,$(KASM))
 PLIBSRC := $(wildcard src/arch/$(ARCH)/lib/*.c)
 PLIBOBJ := $(patsubst src/arch/$(ARCH)/lib/%.c,$(B)/lib/%.o,$(PLIBSRC))
@@ -36,9 +39,9 @@ stk     = $(if $(STK_$(1)),-z stack-size=$(STK_$(1)))
 all: $(B)/pebble.img
 
 $(B)/k/kernel/heap.o : KCFLAGS += -O3
-$(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h src/arch/$(ARCH)/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM)
+$(B)/k/%.o: src/%.c $(wildcard src/kernel/*.h src/linux/*.h src/arch/$(ARCH)/*.h include/*.h) | $(B)/k $(B)/k/kernel $(B)/k/linux $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM)
 	$(CC) $(KCFLAGS) -include src/kernel/kernel.h -c $< -o $@
-$(B)/k/%.o: src/%.S | $(B)/k $(B)/k/arch/$(ARCH)
+$(B)/k/%.o: src/%.S | $(B)/k $(B)/k/linux $(B)/k/arch/$(ARCH)
 	$(CC) $(filter-out -include include/types.h -flto=auto,$(KCFLAGS)) -c $< -o $@
 $(B)/kernel.elf: $(KOBJ) linker/kernel.ld
 	$(CC) $(KCFLAGS) -nostdlib -static -Wl,-m,elf_$(ARCH) -Wl,-z,noexecstack $(LDWARN) -T linker/kernel.ld -o $@ $(KOBJ)
@@ -70,15 +73,16 @@ $(B)/prog/%: $(B)/prog/%.o $(B)/prog/start.o $(PLIBOBJ) linker/prog.ld
 $(B)/mkimage: tools/mkimage.c include/pebble/slab.h | $(B)
 	$(HOSTCC) -O2 -Wall -o $@ $<
 
-$(B)/root: $(PBIN) $(shell find rootfs -type f)
+$(B)/root: $(PBIN) $(shell find rootfs $(LINUX_ROOT) 2>/dev/null)
 	rm -rf $@ && mkdir -p $@ && cp -r rootfs/. $@/ && mkdir -p $@/os/prog $@/data && cp $(PBIN) $@/os/prog/
+	$(if $(LINUX_ROOT),cp -a $(LINUX_ROOT)/. $@/)
 	yes 'pebble slab data block' | head -c 1048576 > $@/data/blob.bin
 	touch $@
 
 $(B)/pebble.img: $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/mkimage $(B)/root
 	$(B)/mkimage $@ $(B)/boot/stage1.bin $(B)/boot/stage2.bin $(B)/kernel.bin $(B)/root
 
-$(B) $(B)/k $(B)/k/kernel $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM) $(B)/boot $(B)/prog $(B)/lib $(SHM):
+$(B) $(B)/k $(B)/k/kernel $(B)/k/linux $(B)/k/arch/$(ARCH) $(B)/k/arch/$(ARCH)/lib $(B)/k/platform/$(PLATFORM) $(B)/boot $(B)/prog $(B)/lib $(SHM):
 	mkdir -p $@
 
 DISKS := $(SHM)/sata1.img $(SHM)/sata2.img $(SHM)/sata3.img $(SHM)/sata4.img $(SHM)/sata5.img $(SHM)/sata6.img
@@ -91,16 +95,16 @@ $(SHM)/pebble.img: $(B)/pebble.img | $(SHM)
 DRV := format=raw,if=none,cache=unsafe,aio=threads
 
 run: $(SHM)/pebble.img
-	$(QEMU) -drive file=$<,$(DRV) -device ide-hd,drive=none0 -m 64M -smp 1 $(KVMFLAGS) -serial stdio
+	$(QEMU) -drive file=$<,$(DRV) -device ide-hd,drive=none0 -m $(MEM) -smp 1 $(KVMFLAGS) -serial stdio
 run-nox: $(SHM)/pebble.img
-	$(QEMU) -drive file=$<,$(DRV) -device ide-hd,drive=none0 -m 64M -smp 1 $(KVMFLAGS) -display curses
+	$(QEMU) -drive file=$<,$(DRV) -device ide-hd,drive=none0 -m $(MEM) -smp 1 $(KVMFLAGS) -display curses
 run-ahci: $(SHM)/pebble.img
 	$(QEMU) -device ich9-ahci,id=ahci0 \
 	  -drive id=boot,file=$<,$(DRV) -device ide-hd,drive=boot,bus=ahci0.0,bootindex=1 \
-	  -m 64M -smp 1 $(KVMFLAGS) -serial stdio
+	  -m $(MEM) -smp 1 $(KVMFLAGS) -serial stdio
 run-nvme: $(SHM)/pebble.img
 	$(QEMU) -drive id=nv,file=$<,$(DRV) -device nvme,drive=nv,serial=pebble,bootindex=1 \
-	  -m 64M -smp 1 $(KVMFLAGS) -serial stdio
+	  -m $(MEM) -smp 1 $(KVMFLAGS) -serial stdio
 run-mixed: $(SHM)/pebble.img $(DISKS)
 	$(QEMU) \
 	  -drive id=nv0,file=$<,$(DRV) -device nvme,drive=nv0,serial=pebble0,bootindex=1 \
@@ -110,7 +114,7 @@ run-mixed: $(SHM)/pebble.img $(DISKS)
 	  -drive id=sata1,file=$(word 3,$(DISKS)),$(DRV) -device ide-hd,drive=sata1,bus=ahci0.1 \
 	  -drive id=ide0,file=$(word 4,$(DISKS)),$(DRV) -device ide-hd,drive=ide0,bus=ide.0 \
 	  -drive id=ide1,file=$(word 5,$(DISKS)),$(DRV) -device ide-hd,drive=ide1,bus=ide.1 \
-	  -m 64M -smp 1 $(KVMFLAGS) -monitor stdio
+	  -m $(MEM) -smp 1 $(KVMFLAGS) -monitor stdio
 	
 clean:
 	rm -rf $(B) $(SHM)

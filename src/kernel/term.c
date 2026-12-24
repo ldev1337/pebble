@@ -89,6 +89,8 @@ static void csi(struct term *t, int f) {
         t->col = (u8)(c < 0 ? 0 : c >= COLS ? COLS - 1 : c);
         break;
     }
+    case 'G': t->col = (u8)(n > COLS ? COLS - 1 : n - 1); break;
+    case 'd': t->row = (u8)(n > VROWS ? VROWS - 1 : n - 1); break;
     case 'J': {
         int p = t->row * COLS + t->col;
         if (a0 == 2) clear_range(t, 0, VCELLS);
@@ -176,6 +178,10 @@ void term_size(int ti, int *w, int *h) {
 void term_set_fg(int ti, int pgid) {
     if ((unsigned)ti < NT) T[ti].fg_pgid = pgid;
 }
+
+void term_wait(int ti) { block_on(&T[ti]); }
+int term_get_fg(int ti) { return (unsigned)ti < NT ? T[ti].fg_pgid : 0; }
+int term_ready(int ti) { return (unsigned)ti < NT && (T[ti].lready || T[ti].qh != T[ti].qt); }
 
 /* ---- status bar / switching ---- */
 static void draw_hdr(int i) {
@@ -274,10 +280,7 @@ void input_key(int key) {
         term_focus(key - KEY_F1);
         return;
     }
-    if (key == 3 && T[focus].fg_pgid) {
-        proc_kill_pgid(T[focus].fg_pgid, 130);
-        return;
-    }
+    if (key == 3 && T[focus].fg_pgid && lx_interrupt(focus, T[focus].fg_pgid)) return;
     term_push(focus, key);
 }
 void term_panic(const char *s) {

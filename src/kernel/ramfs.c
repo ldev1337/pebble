@@ -1,11 +1,11 @@
 #include "kernel.h"
 /* /tmp: volatile, heap-backed. Flat table keyed by full path; hierarchy is the path prefix. */
-#define NR 128
-#define MAXF (4u << 20)
+#define NR 1024
+#define MAXF (64u << 20)
 static struct rf {
     char *path; /* NULL = free slot */
     u8 *buf;
-    u32 size, cap, mode;
+    u32 size, cap, mode, mtime;
     u8 type;
 } rf[NR];
 
@@ -48,6 +48,7 @@ static int add(const char *p, u8 type, u32 mode) { /* slot or -errno */
             strlcpy(rf[i].path, p, n);
             rf[i].type = type;
             rf[i].mode = mode;
+            rf[i].mtime = (u32)unix_time();
             return i;
         }
     return E_NOSPC;
@@ -65,9 +66,10 @@ static int resize(struct rf *f, u64 n) {
     }
     if (n > f->size) memset(f->buf + f->size, 0, n - f->size);
     f->size = (u32)n;
+    f->mtime = (u32)unix_time();
     return 0;
 }
-static void fill(struct mount *m, int i, struct vnode *o) { *o = (struct vnode){m, rf[i].size, 0, 0, 0, (u32)(i + 2), rf[i].mode, i, rf[i].type}; }
+static void fill(struct mount *m, int i, struct vnode *o) { *o = (struct vnode){m, rf[i].size, rf[i].mtime, rf[i].mtime, 0, (u32)(i + 2), rf[i].mode, i, rf[i].type}; }
 
 static int r_lookup(struct mount *m, const char *rel, struct vnode *o) {
     if (!rel[1]) {
@@ -103,6 +105,7 @@ static long r_write(struct vnode *v, u64 off, const void *buf, usize n) {
     int r = resize(f, off + n > f->size ? off + n : f->size);
     if (r) return r;
     memcpy(f->buf + off, buf, n);
+    f->mtime = (u32)unix_time();
     v->size = f->size;
     return (long)n;
 }

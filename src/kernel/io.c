@@ -2,12 +2,7 @@
 /* File objects shared by fd tables: tty, file, pipe, memory buffer (snapshot files such as /proc, and
  * the write-back buffer for filesystems that only implement .commit), null. Reference counted; pipes
  * track reader/writer counts for EOF/EPIPE. Positions are u64 (files are unlimited in size). */
-struct pipe {
-    u8 buf[4096];
-    unsigned r, w, n;
-    int readers, writers;
-};
-#define NFO 96
+#define NFO 512
 static struct fobj pool[NFO];
 
 struct fobj *fo_new(int type) {
@@ -34,6 +29,7 @@ static int fo_commit(struct fobj *f) { /* write a buffer back; once only */
 }
 void fo_put(struct fobj *f) {
     if (!f || --f->ref > 0) return;
+    kfree(f->path);
     switch (f->type) {
     case F_PIPE_R:
     case F_PIPE_W:

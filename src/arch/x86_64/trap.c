@@ -106,7 +106,7 @@ void panic(const char *msg) { panic_regs(msg, 0); }
 static void exception(struct regs *r) {
     u64 cr2 = 0;
     if (r->vec == 14) __asm__ volatile("mov %%cr2,%0" : "=r"(cr2));
-    int user = cur->user && cur->proc && cur->proc->pid > 0 && r->rip >= X86_HEAP_BASE;
+    int user = (r->cs & 3) || (cur->user && cur->proc && cur->proc->pid > 0 && r->rip >= X86_HEAP_BASE);
     if (!user) {
         char m[64];
         ksnprintf(m, sizeof m, "%s in kernel (cr2=%lx)", exc_names[r->vec & 31], (unsigned long)cr2);

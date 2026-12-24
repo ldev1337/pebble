@@ -8,7 +8,7 @@ typedef struct hblk {
     u32 szf, prev_size;
     union {
         struct { u32 next, prev; };
-        u8 data[];
+        u8 data[0];
     };
 } hblk;
 

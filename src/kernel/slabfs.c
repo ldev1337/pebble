@@ -441,6 +441,7 @@ static long s_read(const struct vnode *v, u64 off, void *buf, usize n) {
     }
     return (long)done;
 }
+static int s_trunc(struct vnode *v, u64 size);
 static long s_write(struct vnode *v, u64 off, const void *buf, usize n) {
     struct slabfs *fs = fs_of(v->mnt);
     struct slab_ent *e;
@@ -448,7 +449,11 @@ static long s_write(struct vnode *v, u64 off, const void *buf, usize n) {
     const u8 *s = buf;
     if (!fs || v->idx < 0) return E_IO;
     e = &fs->tab[v->idx];
-    if (e->used != 1 || off > e->size) return E_INVAL; /* no holes */
+    if (e->used != 1) return E_INVAL;
+    if (off > e->size) { /* no holes on disk: zero-fill up to the write (linkers seek past the end) */
+        int z = s_trunc(v, off);
+        if (z) return z;
+    }
     if (!n) return 0;
     int r = grow(fs, e, off + n);
     if (r) return r;

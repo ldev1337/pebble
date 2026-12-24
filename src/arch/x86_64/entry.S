@@ -27,6 +27,7 @@ isr\n:
 .irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47
     ISR \n
 .endr
+.globl isr_common
 isr_common:
     pushq %rax
     pushq %rcx
@@ -43,8 +44,13 @@ isr_common:
     pushq %r13
     pushq %r14
     pushq %r15
+    cld
+    testb $3, 144(%rsp)  /* from ring 3: hand the frame to user_enter's caller */
+    jnz user_trap
     movq %rsp, %rdi
     call isr_dispatch
+.globl isr_return
+isr_return:
     popq %r15
     popq %r14
     popq %r13

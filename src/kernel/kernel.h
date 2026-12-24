@@ -5,9 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* heap capacity for stacks, process images, and buffers */
-#define HEAP_SIZE (X86_HEAP_END - X86_HEAP_BASE)
-#define NFD 16
+#define NFD 64 /* at most 64: cloexec and select sets are one word */
 #define STACK_MIN (4 * 1024)
 #define STACK_KERN (32 * 1024)
 #define NT 7 /* How many terminal (TTY) */
@@ -75,6 +73,13 @@ void term_size(int t, int *w, int *h);
 void term_push(int t, int key);
 int term_pop(int t, int block); /* raw key, -1 if !block and empty */
 long term_cooked_read(int t, char *buf, usize n);
+int term_ready(int t);
+int term_get_fg(int t);
+void lx_tty_reset(int t);
+int lx_tty_isig(int t);
+int lx_interrupt(int t, int pgid);
+void term_wait(int t);
+void lx_arch_init(void);
 void term_set_fg(int t, int pgid);
 void input_key(int key);
 void mux_tick(void);
@@ -171,6 +176,12 @@ struct fobj {
     u8 *buf;
     u32 size, cap;
     char *commit; /* F_MEM (commit = write-back path) */
+    char *path;   /* set by the Linux layer: openat/fstat/getdents need it */
+};
+struct pipe {
+    u8 buf[4096];
+    unsigned r, w, n;
+    int readers, writers;
 };
 struct fobj *fo_new(int type);
 struct fobj *fo_ref(struct fobj *f);
@@ -213,6 +224,7 @@ struct task {
     uptr saved_sp;
     u8 *stack;
     u64 wake_ticks;
+    struct lx *lx; /* Linux thread state, freed on retire */
     const void *chan;
     u64 cycles;
     void (*fn)(void *);
@@ -232,6 +244,10 @@ struct proc {
     struct fobj *fd[NFD];
     struct task *waiter;
     u64 start_ticks;
+    struct mm *mm; /* non-NULL: Linux process */
+    u64 cloexec, sigpend;
+    u64 act[64][4]; /* rt_sigaction: handler, flags, restorer, mask */
+    u32 umask;
 };
 struct spawn {
     const char *path;         /* ELF file (abs) ... */
@@ -255,6 +271,8 @@ void wake(const void *chan);
 void sleep_ns(u64 ns);
 u64 uptime_ms(void);
 int proc_spawn(const struct spawn *sp);
+int proc_fork(struct mm *mm, struct lx *lx); /* consumes mm on success */
+void proc_kill_others(void);
 int proc_wait(int pid, int *status, int nohang);
 int proc_kill_pid(int pid, int code);
 int proc_kill_pgid(int pgid, int code);

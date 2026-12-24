@@ -1,4 +1,4 @@
-#include "kernel.h"
+#include "../linux/linux.h"
 /* /proc: read-only text files generated on open. Everything is plain "key value" or table text so
  * the monitoring tools (ps, top, free, uptime) are ordinary programs that just parse these files.
  */
@@ -8,7 +8,7 @@ void procfs_note_crash(const char *s) {
     klog("%s", s);
 }
 
-static const char *const names[] = {"version", "uptime", "cpu", "mem", "tasks", "procs", "mounts", "log", "crash"};
+static const char *const names[] = {"version", "uptime", "cpu", "mem", "tasks", "procs", "mounts", "log", "crash", "meminfo"};
 #define NNAME ((int)(sizeof names / sizeof names[0]))
 
 static int p_lookup(struct mount *m, const char *rel, struct vnode *o) {
@@ -63,6 +63,11 @@ static char *p_snapshot(const char *rel, usize *len) {
         usize u, f, bl;
         heap_stats(&u, &f, &bl);
         OUT("heap_total %lu\nheap_used %lu\nheap_free %lu\nheap_blocks %lu\n", (unsigned long)(u + f), (unsigned long)u, (unsigned long)f, (unsigned long)bl);
+    } else if (!strcmp(nm, "meminfo")) { /* Linux format: memory available to Linux programs */
+        u64 total, avail;
+        frames_stat(&total, &avail);
+        OUT("MemTotal: %lu kB\nMemFree: %lu kB\nMemAvailable: %lu kB\nBuffers: 0 kB\nCached: 0 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", (unsigned long)(total >> 10),
+            (unsigned long)(avail >> 10), (unsigned long)(avail >> 10));
     } else if (!strcmp(nm, "tasks")) {
         OUT("clock_ticks %lu khz %lu\n", (unsigned long)(clock_counter() - boot_ticks), (unsigned long)clock_khz);
         OUT("TID PID S CYCLES NAME\n");

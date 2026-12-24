@@ -1,4 +1,4 @@
-#include "kernel.h"
+#include "../linux/linux.h"
 /* Preemptive RR scheduler (kernel critical sections, preemptible users; clock tick accounting). */
 struct task **tasks;
 usize task_cap;
@@ -240,6 +240,7 @@ static struct task *task_new(struct proc *p, void (*fn)(void *), void *arg, int 
     return t;
 }
 
+struct proc *proc_by_pid(int pid);
 static void proc_free(struct proc *p) {
     for (usize i = 1; i < task_cap; i++)
         if (tasks[i] && tasks[i]->proc == p && tasks[i]->state != T_FREE && tasks[i] != cur) task_clear(tasks[i]);
@@ -255,6 +256,11 @@ static void proc_finish(struct proc *p, int code) {
     if (p->argblk) kfree(p->argblk);
     if (p->image) kfree(p->image);
     p->argblk = p->image = 0;
+    if (p->mm) {
+        wake(p->mm); /* vfork parent */
+        mm_put(p->mm);
+        p->mm = 0;
+    }
     p->state = P_ZOMBIE;
     p->status = code;
     for (usize i = 1; i < proc_cap; i++)
@@ -263,10 +269,22 @@ static void proc_finish(struct proc *p, int code) {
             if (procs[i]->state == P_ZOMBIE) proc_free(procs[i]);
         }
     wake(p);
+    struct proc *parent = proc_by_pid(p->ppid);
+    if (parent) {
+        if (parent->act[17][0] > 1) parent->sigpend |= 1UL << 17; /* SIGCHLD */
+        wake(parent);                                            /* wait for any child */
+    }
     if (!p->ppid) proc_free(p);
 }
 static void task_retire(struct task *t, int code) {
     if (t->state == T_SLEEP) sleep_del(t);
+    if (t->state == T_BLOCK) { /* unlink, or a reused slot corrupts the wait chain */
+        struct task **pp = &wq[WIDX(t->chan)];
+        while (*pp && *pp != t) pp = &(*pp)->rq_next;
+        if (*pp) *pp = t->rq_next;
+    }
+    kfree(t->lx);
+    t->lx = 0;
     t->state = T_ZOMBIE;
     t->exit_code = code;
     need_reap++;
@@ -331,11 +349,23 @@ int proc_spawn(const struct spawn *sp) {
     u8 *img = 0;
     usize stk = 0;
     u64 entry = 0;
+    struct mm *mm = 0;
+    struct lx *lx = 0;
     if (sp->path) {
-        int r = arch_elf_load(sp->path, &img, &stk, &entry);
+        static char *env[] = {"PATH=/usr/local/bin:/usr/bin:/bin:/os/prog", "HOME=/home", "USER=root", "TERM=linux", "PAGER=cat", 0};
+        struct args a = {.argv = sp->argv, .argc = sp->argc, .envp = env, .envc = 5};
+        struct regs regs;
+        int r = lx_load(sp->path, &a, &mm, &regs);
+        if (r == 1) r = arch_elf_load(sp->path, &img, &stk, &entry);
+        else if (!r) {
+            if (!(lx = lx_new())) return mm_put(mm), E_NOMEM;
+            lx->r = regs;
+        }
         if (r) return r;
     }
     memset(p, 0, sizeof *p);
+    p->mm = mm;
+    p->umask = par->mm ? par->umask : 022;
     p->pid = (int)next_pid++;
     p->ppid = par->pid;
     p->pgid = sp->pgid ? sp->pgid : p->pid;
@@ -353,6 +383,8 @@ int proc_spawn(const struct spawn *sp) {
     for (int i = 0; i < sp->argc; i++) need += strlen(sp->argv[i]) + 1;
     if (!(p->argblk = kmalloc(need))) {
         if (img) kfree(img);
+        mm_put(mm);
+        kfree(lx);
         memset(p, 0, sizeof *p);
         return E_NOMEM;
     }
@@ -372,13 +404,44 @@ int proc_spawn(const struct spawn *sp) {
     if (p->fd[0] && p->fd[0]->type == F_TTY) p->term = p->fd[0]->term;
     p->state = P_RUN;
     int err = 0;
-    if (!task_new(p, sp->path ? api_proc_main : kproc_main, p, sp->path != 0, sp->name, &err)) {
+    if (lx) {
+        lx->tid = p->pid;
+        if (!par->mm) lx_tty_reset(p->term);
+    }
+    if (!(lx ? task_new(p, lx_main, lx, 0, sp->name, &err) : task_new(p, sp->path ? api_proc_main : kproc_main, p, sp->path != 0, sp->name, &err))) {
+        kfree(lx);
         p->ppid = 0;
         p->nthreads = 0;
         proc_finish(p, 1);
         return err;
     }
     return p->pid;
+}
+int proc_fork(struct mm *mm, struct lx *lx) {
+    struct proc *par = cur->proc, *p;
+    if (next_pid > INT32_MAX || !(p = proc_slot())) return E_NOMEM;
+    *p = *par;
+    p->pid = (int)next_pid++;
+    p->ppid = par->pid;
+    p->nthreads = 0;
+    p->mm = mm;
+    p->image = 0;
+    p->argblk = p->argv = 0;
+    p->argc = 0;
+    p->waiter = 0;
+    p->sigpend = 0;
+    p->start_ticks = clock_counter();
+    int err = 0;
+    if (!task_new(p, lx_main, lx, 0, p->name, &err)) return p->state = P_FREE, err;
+    for (int i = 0; i < NFD; i++)
+        if (p->fd[i]) fo_ref(p->fd[i]);
+    return p->pid;
+}
+void proc_kill_others(void) { /* execve: only the calling thread survives */
+    for (usize i = 1; i < task_cap; i++) {
+        struct task *t = tasks[i];
+        if (t && t != cur && t->proc == cur->proc && t->state != T_ZOMBIE && t->state != T_FREE) task_retire(t, 0);
+    }
 }
 int proc_wait(int pid, int *status, int nohang) {
     struct proc *p = proc_by_pid(pid);
