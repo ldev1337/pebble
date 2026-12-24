@@ -41,8 +41,7 @@ struct lstat {
 };
 static int stat_vn(u64 u, const struct vnode *v) {
     u32 type = v->type == KT_DIR ? 040000 : v->type == KT_LINK ? 0120000 : v->mnt->ops == &dev_ops ? 020000 : 0100000;
-    struct lstat s = {.dev = (uptr)v->mnt >> 4, .ino = v->ino, .nlink = 1, .mode = type | v->mode, .size = v->size, .blksize = 4096,
-                      .blocks = (v->size + 511) / 512, .atime = v->mtime, .mtime = v->mtime, .ctime = v->ctime};
+    struct lstat s = {.dev = (uptr)v->mnt >> 4, .ino = v->ino, .nlink = 1, .mode = type | v->mode, .size = v->size, .blksize = 4096, .blocks = (v->size + 511) / 512, .atime = v->mtime, .mtime = v->mtime, .ctime = v->ctime};
     return cout(u, &s, sizeof s) ? E_FAULT : 0;
 }
 static void refresh(struct fobj *f) { /* another descriptor may have changed size or times */
@@ -53,8 +52,7 @@ static int stat_fd(u64 fd, u64 u) {
     struct fobj *f = F(fd);
     if (!f) return E_BADF;
     if (f->type == F_FILE) return refresh(f), stat_vn(u, &f->vn);
-    struct lstat s = {.ino = (uptr)f, .nlink = 1, .blksize = 4096, .size = f->type == F_MEM ? f->size : 0,
-                      .mode = f->type == F_TTY ? 020620 : f->type == F_MEM ? 0100444 : 010600, .rdev = f->type == F_TTY ? 0x8800 : 0};
+    struct lstat s = {.ino = (uptr)f, .nlink = 1, .blksize = 4096, .size = f->type == F_MEM ? f->size : 0, .mode = f->type == F_TTY ? 020620 : f->type == F_MEM ? 0100444 : 010600, .rdev = f->type == F_TTY ? 0x8800 : 0};
     return cout(u, &s, sizeof s) ? E_FAULT : 0;
 }
 static int stat_path(int dirfd, u64 path, u64 u, int flags) {
@@ -106,7 +104,9 @@ static long tty_ioctl(int t, u64 req, u64 arg) {
     int w, h, v;
     switch (req) {
     case 0x5401: return cout(arg, &tio[t], sizeof *tio) ? E_FAULT : 0;
-    case 0x5402: case 0x5403: case 0x5404: return cin(&tio[t], arg, sizeof *tio) ? E_FAULT : 0;
+    case 0x5402:
+    case 0x5403:
+    case 0x5404: return cin(&tio[t], arg, sizeof *tio) ? E_FAULT : 0;
     case 0x5413: {
         term_size(t, &w, &h);
         u16 ws[4] = {(u16)h, (u16)w, 0, 0};
@@ -313,16 +313,16 @@ static long do_fcntl(u64 fd, int cmd, u64 arg) {
     struct fobj *f = F(fd);
     if (!f) return E_BADF;
     switch (cmd) {
-    case 0: case 1030: return dup_from(fd, (int)arg, cmd == 1030);
+    case 0:
+    case 1030: return dup_from(fd, (int)arg, cmd == 1030);
     case 1: return cur->proc->cloexec >> fd & 1;
     case 2: return set_cloexec((int)fd, arg & 1), 0;
     case 3: return f->type == F_TTY ? 2 | (f->flags & L_NONBLOCK) : f->type == F_PIPE_W ? 1 | (f->flags & L_NONBLOCK) : f->flags;
     case 4: f->flags = (f->flags & ~(O_APPEND | L_NONBLOCK)) | ((int)arg & (O_APPEND | L_NONBLOCK)); return 0;
-    case 5: { /* F_GETLK: nobody else holds it */
-        u16 unlck = 2;
-        return cout(arg, &unlck, 2) ? E_FAULT : 0;
+    case 5: { /* F_GETLK: nobody else holds it */ u16 unlck = 2; return cout(arg, &unlck, 2) ? E_FAULT : 0;
     }
-    case 6: case 7: return 0;
+    case 6:
+    case 7: return 0;
     }
     return E_INVAL;
 }
@@ -442,7 +442,8 @@ long lx_file(long nr, const u64 a[6], int *handled) {
     }
     case 72: return do_fcntl(a[0], (int)a[1], a[2]);
     case 73: return F(a[0]) ? 0 : E_BADF; /* flock */
-    case 74: case 75: return io_fsync((int)a[0]);
+    case 74:
+    case 75: return io_fsync((int)a[0]);
     case 76: {
         long fd = do_open(AT_CWD, a[0], O_WRONLY, 0);
         if (fd < 0) return fd;
@@ -460,30 +461,32 @@ long lx_file(long nr, const u64 a[6], int *handled) {
         int r = upath(AT_CWD, a[0], 1, 0, p);
         return r ? r : chdir_abs(p);
     }
-    case 81:
-        f = F(a[0]);
-        return !f ? E_BADF : f->path ? chdir_abs(f->path) : E_NOTDIR;
+    case 81: f = F(a[0]); return !f ? E_BADF : f->path ? chdir_abs(f->path) : E_NOTDIR;
     case 82: return do_rename(AT_CWD, a[0], AT_CWD, a[1], 0);
     case 83: return do_mkdir(AT_CWD, a[0], (u32)a[1]);
     case 84: return do_unlink(AT_CWD, a[0], 1);
     case 85: return do_open(AT_CWD, a[0], O_CREAT | O_WRONLY | O_TRUNC, (u32)a[1]);
-    case 86: case 265: return -1; /* no hard links: EPERM makes git and friends fall back to rename */
+    case 86:
+    case 265: return -1; /* no hard links: EPERM makes git and friends fall back to rename */
     case 87: return do_unlink(AT_CWD, a[0], 0);
     case 88: return do_symlink(a[0], AT_CWD, a[1]);
     case 89: return do_readlink(AT_CWD, a[0], a[1], a[2]);
     case 90: return do_chmod(AT_CWD, a[0], (u32)a[1]);
-    case 91:
-        f = F(a[0]);
-        return !f ? E_BADF : f->path ? vfs_chmod(f->path, (u32)a[1]) : 0;
-    case 92: case 93: case 94: case 260: return 0; /* chown: everything is root */
+    case 91: f = F(a[0]); return !f ? E_BADF : f->path ? vfs_chmod(f->path, (u32)a[1]) : 0;
+    case 92:
+    case 93:
+    case 94:
+    case 260: return 0; /* chown: everything is root */
     case 95: {
         u32 old = cur->proc->umask;
         cur->proc->umask = (u32)a[0] & 0777;
         return old;
     }
-    case 137: case 138: return do_statfs(a[1]);
+    case 137:
+    case 138: return do_statfs(a[1]);
     case 217: return do_getdents(a[0], a[1], a[2]);
-    case 221: case 285: return nr == 221 ? 0 : -95; /* fadvise ok; fallocate EOPNOTSUPP */
+    case 221:
+    case 285: return nr == 221 ? 0 : -95; /* fadvise ok; fallocate EOPNOTSUPP */
     case 257: return do_open((int)a[0], a[1], (int)a[2], (u32)a[3]);
     case 258: return do_mkdir((int)a[0], a[1], (u32)a[2]);
     case 262: return stat_path((int)a[0], a[1], a[2], (int)a[3]);
@@ -492,15 +495,15 @@ long lx_file(long nr, const u64 a[6], int *handled) {
     case 316: return do_rename((int)a[0], a[1], (int)a[2], a[3], (u32)a[4]);
     case 266: return do_symlink(a[0], (int)a[1], a[2]);
     case 267: return do_readlink((int)a[0], a[1], a[2], a[3]);
-    case 268: case 452: return do_chmod((int)a[0], a[1], (u32)a[2]);
+    case 268:
+    case 452: return do_chmod((int)a[0], a[1], (u32)a[2]);
     case 269: return do_access((int)a[0], a[1], (int)a[2]);
     case 439: return do_access((int)a[0], a[1], (int)a[2]);
-    case 271:
-        lx_tmpmask(a[3]);
-        return do_poll(a[0], a[1], timeout_ms(a[2], 1000000));
+    case 271: lx_tmpmask(a[3]); return do_poll(a[0], a[1], timeout_ms(a[2], 1000000));
     case 280: return do_utime((int)a[0], a[1], a[2], (int)a[3]);
     case 293: return do_pipe(a[0], (int)a[1]);
-    case 295: case 296: {
+    case 295:
+    case 296: {
         if (!(f = F(a[0]))) return E_BADF;
         u64 pos = f->pos;
         f->pos = a[3];

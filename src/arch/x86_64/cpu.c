@@ -26,10 +26,10 @@ void lx_arch_init(void) {
     gdt[5] = (sizeof tss - 1) | (b & 0xFFFFFF) << 16 | 0x89ULL << 40 | (b >> 24 & 0xFF) << 56;
     gdt[6] = b >> 32;
     __asm__ volatile("ltr %w0" ::"r"(0x28));
-    msr_write(0xC0000080, 0x501);                     /* EFER: SCE | LME | LMA */
-    msr_write(0xC0000081, 0x08ULL << 32);             /* STAR */
-    msr_write(0xC0000082, (uptr)syscall_entry);       /* LSTAR */
-    msr_write(0xC0000084, 0x47700);                   /* SFMASK: TF IF DF IOPL NT AC */
+    msr_write(0xC0000080, 0x501);               /* EFER: SCE | LME | LMA */
+    msr_write(0xC0000081, 0x08ULL << 32);       /* STAR */
+    msr_write(0xC0000082, (uptr)syscall_entry); /* LSTAR */
+    msr_write(0xC0000084, 0x47700);             /* SFMASK: TF IF DF IOPL NT AC */
     __asm__ volatile("mov %%cr0,%0\n\tmov %%cr4,%1" : "=r"(cr0), "=r"(cr4));
     __asm__ volatile("mov %0,%%cr0\n\tmov %1,%%cr4" ::"r"((cr0 & ~0xCUL) | 0x22), "r"(cr4 | 0x600));
 }

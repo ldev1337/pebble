@@ -36,9 +36,7 @@ static void outs(const char *s) {
     while (*s) outc(*s++);
 }
 
-static int leap(i64 y) {
-    return !(y % 4) && ((y % 100) || !(y % 400));
-}
+static int leap(i64 y) { return !(y % 4) && ((y % 100) || !(y % 400)); }
 
 static void breakdown(u64 t, struct utc_tm *tm) {
     u64 days = t / 86400;
@@ -63,13 +61,10 @@ static void breakdown(u64 t, struct utc_tm *tm) {
     tm->wday = (int)((days + 4) % 7);
     tm->yday = (int)d - 1;
 
-    for (int i = 0; i < tm->mon; i++)
-        tm->yday += mdays[i] + (i == 1 && leap(y));
+    for (int i = 0; i < tm->mon; i++) tm->yday += mdays[i] + (i == 1 && leap(y));
 }
 
-static int weeks_in_year(i64 y, int jan1) {
-    return jan1 == 4 || (jan1 == 3 && leap(y)) ? 53 : 52;
-}
+static int weeks_in_year(i64 y, int jan1) { return jan1 == 4 || (jan1 == 3 && leap(y)) ? 53 : 52; }
 
 static void iso_week(const struct utc_tm *t, i64 *year, int *week) {
     int jan1 = (t->wday - t->yday % 7 + 7) % 7;
@@ -142,10 +137,8 @@ static void format(const char *f, const struct utc_tm *t) {
         unsigned width = 0;
         while (*f >= '0' && *f <= '9') {
             unsigned d = (unsigned)(*f++ - '0');
-            if (width <= (WIDTH_MAX - d) / 10)
-                width = width * 10 + d;
-            else
-                width = WIDTH_MAX;
+            if (width <= (WIDTH_MAX - d) / 10) width = width * 10 + d;
+            else width = WIDTH_MAX;
         }
 
         char mod = 0;
@@ -161,9 +154,7 @@ static void format(const char *f, const struct utc_tm *t) {
         case 'h': outs(mo[t->mon]); break;
         case 'B': outs(month[t->mon]); break;
         case 'c': format("%a %b %e %T %Y", t); break;
-        case 'C':
-            put_year(t->year / 100, width ? width : 2, flag == '+', 2);
-            break;
+        case 'C': put_year(t->year / 100, width ? width : 2, flag == '+', 2); break;
         case 'd': put_num(t->mday, 2, '0'); break;
         case 'D': format("%m/%d/%y", t); break;
         case 'e': put_num(t->mday, 2, ' '); break;
@@ -236,8 +227,7 @@ static int utc_timezone(void) {
 
     if (!tz || !*tz) return 1;
 
-    return !strcmp(tz, "UTC0") || !strcmp(tz, "GMT0") ||
-           !strcmp(tz, "UTC") || !strcmp(tz, "GMT");
+    return !strcmp(tz, "UTC0") || !strcmp(tz, "GMT0") || !strcmp(tz, "UTC") || !strcmp(tz, "GMT");
 }
 
 int main(int argc, char **argv) {
@@ -249,11 +239,9 @@ int main(int argc, char **argv) {
         i++;
     }
 
-    if (argc - i > 1 || (i < argc && argv[i][0] != '+'))
-        return die(1, "usage: date [-u] [+format]\n");
+    if (argc - i > 1 || (i < argc && argv[i][0] != '+')) return die(1, "usage: date [-u] [+format]\n");
 
-    if (!utc && !utc_timezone())
-        return die(1, "date: non-UTC TZ unsupported; use -u\n");
+    if (!utc && !utc_timezone()) return die(1, "date: non-UTC TZ unsupported; use -u\n");
 
     const char *fmt = i < argc ? argv[i] + 1 : "%a %b %e %H:%M:%S %Z %Y";
 

@@ -90,8 +90,7 @@ void lx_deliver(struct lx *l) {
     uc[28] = fp;
     uc[37] = (l->suspended ? l->oldmask : l->mask) >> 1;
     l->suspended = 0;
-    if (mm_copy(p->mm, fp, l->fx, 512, 1) || cout(si, info, sizeof info) || cout(ucp, uc, sizeof uc) || cout(sp, &act[2], 8) || act[0] >= UHI)
-        proc_exit(139);
+    if (mm_copy(p->mm, fp, l->fx, 512, 1) || cout(si, info, sizeof info) || cout(ucp, uc, sizeof uc) || cout(sp, &act[2], 8) || act[0] >= UHI) proc_exit(139);
     l->mask |= (act[3] << 1) | ((act[1] & 0x40000000) ? 0 : BIT(sig)); /* SA_NODEFER */
     l->mask &= ~UNBLOCKABLE;
     if (act[1] & 0x80000000) act[0] = 0; /* SA_RESETHAND */

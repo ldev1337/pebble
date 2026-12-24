@@ -19,9 +19,7 @@
 #define E_NOSYS (-38)
 #define E_TIMEDOUT (-110)
 
-struct vma {
-    u64 lo, hi;
-};
+struct vma { u64 lo, hi; };
 struct mm {
     u64 *pml4;
     struct vma *v;

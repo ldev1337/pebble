@@ -109,11 +109,11 @@ static long do_clone(struct lx *l, u64 flags, u64 sp, u64 ptid, u64 ctid, u64 tl
     *c = *l;
     c->r.rax = 0;
     if (sp) c->r.rsp = sp;
-    if ((flags & 0x80000) && tls < UHI) c->fs = tls;               /* SETTLS */
-    c->ctid = (flags & 0x200000) ? ctid : 0;          /* CHILD_CLEARTID */
-    int id, shared = (flags & 0x4000) != 0;           /* VFORK */
+    if ((flags & 0x80000) && tls < UHI) c->fs = tls; /* SETTLS */
+    c->ctid = (flags & 0x200000) ? ctid : 0;         /* CHILD_CLEARTID */
+    int id, shared = (flags & 0x4000) != 0;          /* VFORK */
     struct mm *m = p->mm;
-    if (flags & 0x10000) {                            /* THREAD */
+    if (flags & 0x10000) { /* THREAD */
         id = thread_create(lx_main, c);
         if (id < 0) return kfree(c), id;
         c->tid = id = id + TIDBASE;
@@ -124,7 +124,7 @@ static long do_clone(struct lx *l, u64 flags, u64 sp, u64 ptid, u64 ctid, u64 tl
         if (id < 0) return mm_put(m), kfree(c), id;
         c->tid = id;
     }
-    if (flags & 0x100000) cout(ptid, &id, 4);          /* PARENT_SETTID */
+    if (flags & 0x100000) cout(ptid, &id, 4);           /* PARENT_SETTID */
     if (flags & 0x1000000) mm_copy(m, ctid, &id, 4, 1); /* CHILD_SETTID */
     if (shared && !(flags & 0x10000))
         for (struct proc *q = proc_by_pid(id); q && q->pid == id && q->state == P_RUN && q->mm == m;) block_on(m);
@@ -243,7 +243,22 @@ long lx_syscall(struct lx *l, long nr, const u64 a[6]) {
         if (a[2] == 4 && a[0] >= ULO && a[0] < UHI && a[1] <= UHI - a[0]) mm_drop(p->mm, PG_DN(a[0]), PG_UP(a[0] + a[1]));
         return 0;
     case 35: return do_sleep(a[0], 0, 1);
-    case 26: case 37: case 38: case 105: case 106: case 113: case 114: case 116: case 117: case 119: case 122: case 123: case 131: case 157: case 160: case 162: return 0;
+    case 26:
+    case 37:
+    case 38:
+    case 105:
+    case 106:
+    case 113:
+    case 114:
+    case 116:
+    case 117:
+    case 119:
+    case 122:
+    case 123:
+    case 131:
+    case 157:
+    case 160:
+    case 162: return 0;
     case 39: return p->pid;
     case 56: return do_clone(l, a[0], a[1], a[2], a[3], a[4]);
     case 57: return do_clone(l, 17, 0, 0, 0, 0);
@@ -291,11 +306,13 @@ long lx_syscall(struct lx *l, long nr, const u64 a[6]) {
         ((u32 *)s)[26] = 1; /* mem_unit */
         return put(a[0], s, 112);
     }
-    case 102: case 104: case 107: case 108: return 0; /* uid/gid: root */
+    case 102:
+    case 104:
+    case 107:
+    case 108: return 0; /* uid/gid: root */
     case 115: return 0;
-    case 118: case 120: { /* getresuid, getresgid */
-        u32 root = 0;
-        return put(a[0], &root, 4) || put(a[1], &root, 4) || put(a[2], &root, 4) ? E_FAULT : 0;
+    case 118:
+    case 120: { /* getresuid, getresgid */ u32 root = 0; return put(a[0], &root, 4) || put(a[1], &root, 4) || put(a[2], &root, 4) ? E_FAULT : 0;
     }
     case 109: {
         struct proc *q = a[0] ? proc_by_pid((int)a[0]) : p;
@@ -310,7 +327,7 @@ long lx_syscall(struct lx *l, long nr, const u64 a[6]) {
         struct proc *q = a[0] ? proc_by_pid((int)a[0]) : p;
         return q ? q->pgid : E_SRCH;
     }
-    case 158: /* arch_prctl: SET_FS / GET_FS */
+    case 158:                                                                /* arch_prctl: SET_FS / GET_FS */
         if (a[0] == 0x1002) return a[1] < UHI ? (l->fs = a[1], 0) : E_INVAL; /* WRMSR would fault */
         if (a[0] == 0x1003) return put(a[1], &l->fs, 8);
         return E_INVAL;
@@ -333,7 +350,7 @@ long lx_syscall(struct lx *l, long nr, const u64 a[6]) {
     }
     case 230: return do_sleep(a[2], a[1] & 1, (int)a[0]);
     case 273: return 0; /* set_robust_list */
-    case 318: { /* getrandom: NOT cryptographically secure */
+    case 318: {         /* getrandom: NOT cryptographically secure */
         static u64 s;
         for (u64 i = 0; i < a[1]; i++) {
             s ^= s ? 0 : clock_counter();
@@ -344,8 +361,23 @@ long lx_syscall(struct lx *l, long nr, const u64 a[6]) {
         return (long)a[1];
     }
     /* quietly unsupported: callers have fallbacks (statx, rseq, clone3, sockets, copy_file_range ...) */
-    case 40: case 41: case 42: case 53: case 213: case 253: case 283: case 290: case 291: case 294: case 319: case 326:
-    case 332: case 334: case 435: case 436: case 441: return E_NOSYS;
+    case 40:
+    case 41:
+    case 42:
+    case 53:
+    case 213:
+    case 253:
+    case 283:
+    case 290:
+    case 291:
+    case 294:
+    case 319:
+    case 326:
+    case 332:
+    case 334:
+    case 435:
+    case 436:
+    case 441: return E_NOSYS;
     }
     static u64 seen[8]; /* report each missing call once: this is the porting to-do list */
     if (nr >= 0 && nr < 512 && !(seen[nr / 64] >> (nr % 64) & 1)) {

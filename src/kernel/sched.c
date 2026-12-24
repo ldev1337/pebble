@@ -272,7 +272,7 @@ static void proc_finish(struct proc *p, int code) {
     struct proc *parent = proc_by_pid(p->ppid);
     if (parent) {
         if (parent->act[17][0] > 1) parent->sigpend |= 1UL << 17; /* SIGCHLD */
-        wake(parent);                                            /* wait for any child */
+        wake(parent);                                             /* wait for any child */
     }
     if (!p->ppid) proc_free(p);
 }

@@ -66,8 +66,7 @@ static char *p_snapshot(const char *rel, usize *len) {
     } else if (!strcmp(nm, "meminfo")) { /* Linux format: memory available to Linux programs */
         u64 total, avail;
         frames_stat(&total, &avail);
-        OUT("MemTotal: %lu kB\nMemFree: %lu kB\nMemAvailable: %lu kB\nBuffers: 0 kB\nCached: 0 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", (unsigned long)(total >> 10),
-            (unsigned long)(avail >> 10), (unsigned long)(avail >> 10));
+        OUT("MemTotal: %lu kB\nMemFree: %lu kB\nMemAvailable: %lu kB\nBuffers: 0 kB\nCached: 0 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", (unsigned long)(total >> 10), (unsigned long)(avail >> 10), (unsigned long)(avail >> 10));
     } else if (!strcmp(nm, "tasks")) {
         OUT("clock_ticks %lu khz %lu\n", (unsigned long)(clock_counter() - boot_ticks), (unsigned long)clock_khz);
         OUT("TID PID S CYCLES NAME\n");

@@ -37,9 +37,7 @@ static int native(const struct vnode *vn, const struct eh *h) { /* Pebble ELF: E
 static int load_elf(struct mm *m, const struct vnode *vn, u64 bias, struct img *g) {
     struct eh h;
     struct ph p[NPH];
-    if (vfs_pread(vn, 0, &h, sizeof h) != sizeof h || memcmp(h.ident, "\177ELF\2\1", 6) || h.machine != 62 ||
-        (h.type != 2 && h.type != 3) || h.phentsize != sizeof *p || !h.phnum || h.phnum > NPH)
-        return E_NOEXEC;
+    if (vfs_pread(vn, 0, &h, sizeof h) != sizeof h || memcmp(h.ident, "\177ELF\2\1", 6) || h.machine != 62 || (h.type != 2 && h.type != 3) || h.phentsize != sizeof *p || !h.phnum || h.phnum > NPH) return E_NOEXEC;
     if (vfs_pread(vn, h.phoff, p, h.phnum * sizeof *p) != (long)(h.phnum * sizeof *p)) return E_NOEXEC;
     if (h.type == 2) bias = 0;
     *g = (struct img){.entry = h.entry + bias, .phnum = h.phnum};
@@ -82,8 +80,7 @@ static int build_stack(struct mm *m, const struct args *a, const struct img *g, 
         }
         v[n++] = 0;
     }
-    const u64 aux[] = {3,  g->phdr, 4,  56, 5,  g->phnum, 6,  UPAGE, 7,  ld, 9,  entry, 11, 0, 12, 0, 13, 0,
-                       14, 0,       17, 100, 23, 0,       25, rv,    31, exe, 0, 0};
+    const u64 aux[] = {3, g->phdr, 4, 56, 5, g->phnum, 6, UPAGE, 7, ld, 9, entry, 11, 0, 12, 0, 13, 0, 14, 0, 17, 100, 23, 0, 25, rv, 31, exe, 0, 0};
     memcpy(v + n, aux, sizeof aux);
     n += sizeof aux / 8;
     sp = (sp - n * 8) & ~15UL;
