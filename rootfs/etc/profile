@@ -1,4 +1,5 @@
 # /etc/profile -- run by every shell at start. Edit it with:  edit /etc/profile
+source ~/setup.sh
 alias ll='ls -l'
 alias dmesg='cat /proc/log'
 alias cpuinfo='cat /proc/cpu'
